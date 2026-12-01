@@ -1,0 +1,1230 @@
+{
+  "version": "1.0.0",
+  "generatedAt": "2026-12-01T12:50:49.092870Z",
+  "status": "complete-structure-partial-semantics",
+  "summary": "全量文件结构、静态关系、架构分层与核心中文导览已完成。逐文件深度语义分析因代理用量限制未全部完成，保留已完成说明，其余使用明确标注的结构摘要或元数据索引。",
+  "provenance": {
+    "repository": "https://github.com/AManHasNoName12138/thinkrail",
+    "targetBranch": "study-notes",
+    "analyzedCommit": "bcbc187b67814b4ef11b45f94d4e098f0878a7b0",
+    "skill": "Understand-Anything /understand",
+    "skillVersion": "2.9.8",
+    "skillRepository": "https://github.com/Egonex-AI/Understand-Anything",
+    "skillCommit": "b232f356446295e4eaa05b9b285e08ce5cd5e8a0",
+    "outputLanguage": "zh",
+    "analysisMode": "full scan; partial deep semantics"
+  },
+  "scope": {
+    "trackedFilesAtAnalyzedCommit": 3378,
+    "scannedFiles": 3212,
+    "scannedBaseCommitFiles": 3211,
+    "defaultExcludedTrackedFiles": 167,
+    "generatedConfigurationInScan": [
+      ".ua/config.json"
+    ],
+    "notes": [
+      "保留测试、SPEC、配置、网站和示例；.understandignore 没有额外启用排除模式。",
+      "官方扫描包含本次生成的 .ua/config.json 语言配置，因此 3212 个扫描项中 3211 个来自被分析提交。",
+      "依赖、构建产物、锁文件与部分二进制格式按技能默认规则处理。"
+    ]
+  },
+  "counts": {
+    "nodes": 12360,
+    "edges": 28878,
+    "nodeTypes": {
+      "file": 2840,
+      "function": 9033,
+      "class": 113,
+      "pipeline": 6,
+      "table": 3,
+      "document": 247,
+      "config": 118
+    },
+    "edgeTypes": {
+      "contains": 9146,
+      "exports": 5519,
+      "calls": 4287,
+      "imports": 6883,
+      "tested_by": 2028,
+      "defines_schema": 2,
+      "documents": 228,
+      "related": 623,
+      "depends_on": 75,
+      "configures": 87
+    },
+    "byCategory": {
+      "docs": 247,
+      "config": 118,
+      "code": 2819,
+      "script": 5,
+      "infra": 6,
+      "markup": 16,
+      "data": 1
+    },
+    "byLanguage": {
+      "markdown": 228,
+      "json": 112,
+      "unknown": 8,
+      "yaml": 9,
+      "txt": 19,
+      "shell": 4,
+      "typescript": 2763,
+      "html": 4,
+      "javascript": 12,
+      "css": 12,
+      "toml": 2,
+      "sql": 1,
+      "astro": 24,
+      "jsonc": 1,
+      "grit": 1,
+      "fixture": 3,
+      "wav": 1,
+      "jsonl": 1,
+      "test": 3,
+      "powershell": 1,
+      "patch": 3
+    },
+    "tourSteps": 11,
+    "detailedLessons": 12,
+    "overviewLessons": 3200
+  },
+  "semanticCoverage": {
+    "nodeLevels": {
+      "semantic": 1407,
+      "structural": 10902,
+      "metadata": 51
+    },
+    "fileLevels": {
+      "semantic": 380,
+      "structural": 2781,
+      "metadata": 51
+    },
+    "definitions": {
+      "semantic": "保留已完成的语义说明或经过源文件核对的定向说明；不表示该文件所有符号均已深度审查。",
+      "structural": "依据官方解析结果、真实导出/参数/调用/测试标题或文档章节生成的结构摘要。",
+      "metadata": "该格式缺少官方结构支持，仅保留文件用途和元数据索引。"
+    },
+    "detailedLessonFiles": [
+      "apps/cli/src/bootstrap.ts",
+      "apps/web/src/main.tsx",
+      "apps/web/src/store/SPEC.md",
+      "apps/web/src/transport/transport.test.ts",
+      "apps/web/src/transport/transport.ts",
+      "architecture.md",
+      "packages/contracts/src/piProtocol.ts",
+      "packages/extension-api/SPEC.md",
+      "packages/server/src/agent/piRuntime.ts",
+      "packages/server/src/host/boot.ts",
+      "packages/server/src/workspaces/SPEC.md",
+      "packages/spec-graph/SPEC.md"
+    ],
+    "detailedLessonSections": 55,
+    "overviewOnlyFiles": 3200
+  },
+  "structureExtraction": {
+    "officialBatches": 198,
+    "parsedFiles": 3132,
+    "unsupportedFiles": [
+      ".gitattributes",
+      ".github/CODEOWNERS",
+      ".github/actions/apt-packages/desktop.txt",
+      ".github/actions/apt-packages/webkit.txt",
+      ".husky/pre-commit",
+      "apps/web/index.html",
+      "apps/web/scripts/compiler-census.baseline.txt",
+      "apps/web/src/index.css",
+      "apps/web/src/styles/generated/colors.css",
+      "apps/web/src/styles/generated/fonts.css",
+      "apps/web/src/styles/generated/spacing.css",
+      "apps/web/src/styles/generated/typography.css",
+      "apps/web/src/styles/global.css",
+      "apps/web/src/styles/tokens.css",
+      "apps/website/public/_headers",
+      "apps/website/public/_redirects",
+      "apps/website/public/robots.txt",
+      "apps/website/src/components/Analytics.astro",
+      "apps/website/src/components/BaseHead.astro",
+      "apps/website/src/components/CliInstall.astro",
+      "apps/website/src/components/Copyright.astro",
+      "apps/website/src/components/DownloadThanks.astro",
+      "apps/website/src/components/IdeShell.astro",
+      "apps/website/src/components/InstallCommand.astro",
+      "apps/website/src/components/InstallLauncher.astro",
+      "apps/website/src/components/InstallPicker.astro",
+      "apps/website/src/layouts/BlogLayout.astro",
+      "apps/website/src/layouts/DocsLayout.astro",
+      "apps/website/src/layouts/ShellLayout.astro",
+      "apps/website/src/pages/404.astro",
+      "apps/website/src/pages/agentic-development/index.astro",
+      "apps/website/src/pages/agentic-ide/index.astro",
+      "apps/website/src/pages/attribution/claim/index.astro",
+      "apps/website/src/pages/blog/[slug].astro",
+      "apps/website/src/pages/blog/index.astro",
+      "apps/website/src/pages/blog/the-chat/languages.astro",
+      "apps/website/src/pages/docs/[slug].astro",
+      "apps/website/src/pages/docs/index.astro",
+      "apps/website/src/pages/extensions/index.astro",
+      "apps/website/src/pages/index.astro",
+      "apps/website/src/pages/vibecoding/index.astro",
+      "apps/website/src/styles.css",
+      "apps/website/src/vibecoding/styles.css",
+      "biome-plugins/nullProto.grit",
+      "design-audit/buttons.html",
+      "design-audit/buttons/buttons.css",
+      "design-audit/buttons/index.html",
+      "e2e/fixtures/bin/central",
+      "e2e/fixtures/bin/code",
+      "e2e/fixtures/bin/github-ssh",
+      "e2e/fixtures/central-extension-error.ts.fixture",
+      "e2e/fixtures/central-extension.ts.fixture",
+      "e2e/fixtures/context-extension.ts.fixture",
+      "e2e/fixtures/speech-audio/dictation.wav",
+      "e2e/workflows/fixtures/brainstorming-mid-flow/session.jsonl",
+      "e2e/workflows/fixtures/brainstorming-mid-flow/workspace/SPEC.md.test",
+      "e2e/workflows/fixtures/brainstorming-mid-flow/workspace/TASK-verbose-logging.md.test",
+      "e2e/workflows/fixtures/brainstorming-mid-flow/workspace/src/resize/SPEC.md.test",
+      "install.ps1",
+      "packages/extension-sdk/assets/extension.css",
+      "packages/extension-sdk/assets/thinkrail-theme.css",
+      "packages/pi-thinkrail-workflow/skills/reviewing-a-pr/brief-template.html",
+      "packages/spec-graph/core/bench/corpus/apps/cli/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/apps/web/src/search/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/apps/web/src/shell/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/architecture.md.txt",
+      "packages/spec-graph/core/bench/corpus/goal-and-requirements.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/locales/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/agent/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/analytics/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/history/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/search/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/terminal/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/watch/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/server/src/workspaces/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/packages/spec-graph/SPEC.md.txt",
+      "packages/spec-graph/core/bench/corpus/pi-compatibility.md.txt",
+      "patches/@earendil-works%2Fpi-ai@1.6.1.patch",
+      "patches/@pierre%2Fdiffs@1.6.4.patch",
+      "patches/react-virtuoso@4.18.19.patch"
+    ],
+    "unsupportedFormatCounts": {
+      "(no extension)": 8,
+      ".txt": 19,
+      ".html": 4,
+      ".css": 12,
+      ".astro": 24,
+      ".grit": 1,
+      ".fixture": 3,
+      ".wav": 1,
+      ".jsonl": 1,
+      ".test": 3,
+      ".ps1": 1,
+      ".patch": 3
+    },
+    "unreadableFiles": [],
+    "outcomes": {
+      "structure": {
+        "succeeded": 3132,
+        "failed": 0
+      },
+      "callGraph": {
+        "succeeded": 2775,
+        "failed": 0,
+        "skipped": 357
+      }
+    },
+    "supplementalTypeScriptAst": {
+      "wrapped-component": 20,
+      "method": 454
+    },
+    "supplementNotes": [
+      "官方结构提取未给出类方法范围和部分 memo/forwardRef 组件，使用 TypeScript AST 补足这些已知语法；脚本函数按源码顶层定义补充。",
+      "SQL 解析器将 attribution_create_quota 结束行报告为 59；核对源码后修正为 57。"
+    ]
+  },
+  "relationships": {
+    "scannedInternalImports": 6883,
+    "missingScannedImports": 0,
+    "packageManifestDependencyEdges": 75,
+    "packageExportConfigurationEdges": 87,
+    "documentLinksAndSpecEntryEdges": 228,
+    "explicitSpecCrossReferenceEdges": 623,
+    "mergeCorrections": {
+      "invalidTestPairsRemoved": 11,
+      "conventionBasedTestEdgesAdded": 20
+    },
+    "notes": [
+      "官方解析器把未匹配 tsconfig 别名的裸工作区包名视作外部依赖，工作区级关系通过清单 depends_on 补充。",
+      "同文件 calls 只采用可识别的直接调用与作用域；不声称覆盖动态分派、跨包符号调用或运行时数据流。"
+    ]
+  },
+  "architecture": {
+    "layers": [
+      {
+        "id": "layer:project",
+        "name": "产品与架构",
+        "files": 18,
+        "containers": 2
+      },
+      {
+        "id": "layer:launchers",
+        "name": "启动器与系统支持",
+        "files": 129,
+        "containers": 3
+      },
+      {
+        "id": "layer:contracts",
+        "name": "协议与扩展契约",
+        "files": 41,
+        "containers": 2
+      },
+      {
+        "id": "layer:host",
+        "name": "引擎宿主",
+        "files": 565,
+        "containers": 7
+      },
+      {
+        "id": "layer:web",
+        "name": "Web 客户端",
+        "files": 1010,
+        "containers": 8
+      },
+      {
+        "id": "layer:presentation",
+        "name": "共享呈现与国际化",
+        "files": 255,
+        "containers": 3
+      },
+      {
+        "id": "layer:pi",
+        "name": "pi 能力与规范工具",
+        "files": 324,
+        "containers": 5
+      },
+      {
+        "id": "layer:extensions",
+        "name": "ThinkRail 扩展与 SDK",
+        "files": 301,
+        "containers": 5
+      },
+      {
+        "id": "layer:website",
+        "name": "公共网站与归因",
+        "files": 166,
+        "containers": 5
+      },
+      {
+        "id": "layer:engineering",
+        "name": "工程验证与交付",
+        "files": 403,
+        "containers": 5
+      }
+    ],
+    "crossLayerEdges": [
+      {
+        "source": "project",
+        "target": "host",
+        "type": "related",
+        "count": 36
+      },
+      {
+        "source": "pi",
+        "target": "web",
+        "type": "related",
+        "count": 32
+      },
+      {
+        "source": "pi",
+        "target": "host",
+        "type": "related",
+        "count": 29
+      },
+      {
+        "source": "project",
+        "target": "web",
+        "type": "related",
+        "count": 27
+      },
+      {
+        "source": "web",
+        "target": "host",
+        "type": "related",
+        "count": 20
+      },
+      {
+        "source": "project",
+        "target": "pi",
+        "type": "related",
+        "count": 15
+      },
+      {
+        "source": "extensions",
+        "target": "presentation",
+        "type": "depends_on",
+        "count": 15
+      },
+      {
+        "source": "web",
+        "target": "contracts",
+        "type": "related",
+        "count": 13
+      },
+      {
+        "source": "web",
+        "target": "presentation",
+        "type": "related",
+        "count": 13
+      },
+      {
+        "source": "pi",
+        "target": "extensions",
+        "type": "related",
+        "count": 13
+      },
+      {
+        "source": "host",
+        "target": "pi",
+        "type": "related",
+        "count": 13
+      },
+      {
+        "source": "project",
+        "target": "extensions",
+        "type": "related",
+        "count": 11
+      },
+      {
+        "source": "web",
+        "target": "extensions",
+        "type": "related",
+        "count": 11
+      },
+      {
+        "source": "contracts",
+        "target": "host",
+        "type": "related",
+        "count": 10
+      },
+      {
+        "source": "extensions",
+        "target": "host",
+        "type": "related",
+        "count": 10
+      },
+      {
+        "source": "extensions",
+        "target": "contracts",
+        "type": "depends_on",
+        "count": 9
+      },
+      {
+        "source": "host",
+        "target": "web",
+        "type": "related",
+        "count": 9
+      },
+      {
+        "source": "pi",
+        "target": "engineering",
+        "type": "related",
+        "count": 8
+      },
+      {
+        "source": "extensions",
+        "target": "web",
+        "type": "related",
+        "count": 8
+      },
+      {
+        "source": "extensions",
+        "target": "pi",
+        "type": "related",
+        "count": 7
+      },
+      {
+        "source": "host",
+        "target": "extensions",
+        "type": "related",
+        "count": 7
+      },
+      {
+        "source": "project",
+        "target": "launchers",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "web",
+        "target": "extensions",
+        "type": "depends_on",
+        "count": 6
+      },
+      {
+        "source": "engineering",
+        "target": "extensions",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "contracts",
+        "target": "extensions",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "extensions",
+        "target": "contracts",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "presentation",
+        "target": "web",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "host",
+        "target": "extensions",
+        "type": "depends_on",
+        "count": 6
+      },
+      {
+        "source": "host",
+        "target": "pi",
+        "type": "depends_on",
+        "count": 6
+      },
+      {
+        "source": "pi",
+        "target": "launchers",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "pi",
+        "target": "contracts",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "host",
+        "target": "contracts",
+        "type": "related",
+        "count": 6
+      },
+      {
+        "source": "website",
+        "target": "engineering",
+        "type": "tested_by",
+        "count": 5
+      },
+      {
+        "source": "engineering",
+        "target": "website",
+        "type": "imports",
+        "count": 5
+      },
+      {
+        "source": "project",
+        "target": "engineering",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "launchers",
+        "target": "engineering",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "launchers",
+        "target": "host",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "web",
+        "target": "launchers",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "contracts",
+        "target": "web",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "extensions",
+        "target": "presentation",
+        "type": "related",
+        "count": 5
+      },
+      {
+        "source": "project",
+        "target": "website",
+        "type": "related",
+        "count": 4
+      },
+      {
+        "source": "web",
+        "target": "engineering",
+        "type": "related",
+        "count": 4
+      },
+      {
+        "source": "extensions",
+        "target": "pi",
+        "type": "depends_on",
+        "count": 4
+      },
+      {
+        "source": "extensions",
+        "target": "engineering",
+        "type": "related",
+        "count": 4
+      },
+      {
+        "source": "web",
+        "target": "pi",
+        "type": "related",
+        "count": 4
+      },
+      {
+        "source": "web",
+        "target": "engineering",
+        "type": "imports",
+        "count": 3
+      },
+      {
+        "source": "host",
+        "target": "engineering",
+        "type": "tested_by",
+        "count": 3
+      },
+      {
+        "source": "engineering",
+        "target": "host",
+        "type": "imports",
+        "count": 3
+      },
+      {
+        "source": "launchers",
+        "target": "web",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "web",
+        "target": "presentation",
+        "type": "depends_on",
+        "count": 3
+      },
+      {
+        "source": "website",
+        "target": "extensions",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "engineering",
+        "target": "launchers",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "contracts",
+        "target": "pi",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "presentation",
+        "target": "extensions",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "host",
+        "target": "engineering",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "pi",
+        "target": "website",
+        "type": "related",
+        "count": 3
+      },
+      {
+        "source": "project",
+        "target": "presentation",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "launchers",
+        "target": "host",
+        "type": "depends_on",
+        "count": 2
+      },
+      {
+        "source": "launchers",
+        "target": "contracts",
+        "type": "depends_on",
+        "count": 2
+      },
+      {
+        "source": "launchers",
+        "target": "project",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "web",
+        "target": "contracts",
+        "type": "depends_on",
+        "count": 2
+      },
+      {
+        "source": "engineering",
+        "target": "launchers",
+        "type": "depends_on",
+        "count": 2
+      },
+      {
+        "source": "host",
+        "target": "contracts",
+        "type": "depends_on",
+        "count": 2
+      },
+      {
+        "source": "pi",
+        "target": "project",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "engineering",
+        "target": "project",
+        "type": "documents",
+        "count": 2
+      },
+      {
+        "source": "web",
+        "target": "project",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "engineering",
+        "target": "pi",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "host",
+        "target": "launchers",
+        "type": "related",
+        "count": 2
+      },
+      {
+        "source": "launchers",
+        "target": "engineering",
+        "type": "tested_by",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "launchers",
+        "type": "imports",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "extensions",
+        "type": "imports",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "web",
+        "type": "imports",
+        "count": 1
+      },
+      {
+        "source": "project",
+        "target": "presentation",
+        "type": "documents",
+        "count": 1
+      },
+      {
+        "source": "project",
+        "target": "pi",
+        "type": "documents",
+        "count": 1
+      },
+      {
+        "source": "project",
+        "target": "contracts",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "launchers",
+        "target": "presentation",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "launchers",
+        "target": "contracts",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "launchers",
+        "target": "presentation",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "website",
+        "target": "engineering",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "website",
+        "target": "host",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "website",
+        "target": "contracts",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "presentation",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "host",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "contracts",
+        "target": "engineering",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "contracts",
+        "target": "presentation",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "presentation",
+        "target": "contracts",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "presentation",
+        "target": "project",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "host",
+        "target": "presentation",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "host",
+        "target": "launchers",
+        "type": "depends_on",
+        "count": 1
+      },
+      {
+        "source": "pi",
+        "target": "presentation",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "launchers",
+        "target": "engineering",
+        "type": "imports",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "project",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "web",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "engineering",
+        "target": "host",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "host",
+        "target": "website",
+        "type": "related",
+        "count": 1
+      },
+      {
+        "source": "host",
+        "target": "project",
+        "type": "related",
+        "count": 1
+      }
+    ]
+  },
+  "validation": {
+    "officialSchemaValid": true,
+    "officialInlineIssues": [],
+    "fileCoverage": {
+      "expected": 3212,
+      "actual": 3212
+    },
+    "significantOfficialSymbols": {
+      "expectedExtractedSignificantSymbols": 8666,
+      "matched": 8666,
+      "missing": []
+    },
+    "fingerprintFiles": 3212,
+    "fingerprintCommitMatches": true,
+    "allImportEdgesPresent": true,
+    "uniqueNodeAndEdgeIds": true,
+    "edgeLayerTourReferencesValid": true,
+    "sourcePathsAndLineRangesValid": true,
+    "fileLayerAssignmentsUnique": true,
+    "tourFilesHaveDetailedLessons": true,
+    "lessonSectionsNonoverlapping": true,
+    "errors": [],
+    "orphanNodes": {
+      "count": 272,
+      "nodeIds": [
+        "pipeline:.github/workflows/ci-cache.yml",
+        "pipeline:.github/workflows/ci.yml",
+        "pipeline:.github/workflows/release-pi-packages.yml",
+        "pipeline:.github/workflows/site-preview-cleanup.yml",
+        "pipeline:.github/workflows/site-preview.yml",
+        "pipeline:.github/workflows/site.yml",
+        "document:.github/ISSUE_TEMPLATE/bug_report.md",
+        "config:.github/ISSUE_TEMPLATE/config.yml",
+        "document:.github/ISSUE_TEMPLATE/feature_request.md",
+        "config:.github/actions/apt-packages/action.yml",
+        "document:.github/actions/apt-packages/desktop.txt",
+        "document:.github/actions/apt-packages/webkit.txt",
+        "file:.github/scripts/install-playwright.sh",
+        "file:.github/scripts/prepare-electrobun.sh",
+        "document:.pi/prompts/commit.md",
+        "document:.pi/prompts/explain.md",
+        "document:.pi/prompts/rename.md",
+        "document:.pi/prompts/review.md",
+        "document:.pi/prompts/tests.md",
+        "config:biome.json",
+        "config:tsconfig.base.json",
+        "config:tsconfig.json",
+        "config:turbo.json",
+        "config:apps/cli/tsconfig.json",
+        "config:apps/desktop/tsconfig.json",
+        "document:apps/web/UI-TERMINOLOGY.md",
+        "file:apps/web/index.html",
+        "config:apps/web/tsconfig.json",
+        "config:apps/web/tsconfig.test.json",
+        "config:apps/web/src/styles/colors.json",
+        "config:apps/web/src/styles/colors.schema.json",
+        "file:apps/web/src/styles/global.css",
+        "config:apps/web/src/styles/spacing.json",
+        "config:apps/web/src/styles/spacing.schema.json",
+        "file:apps/web/src/styles/tokens.css",
+        "config:apps/web/src/styles/typography.json",
+        "config:apps/web/src/styles/typography.schema.json",
+        "file:apps/web/src/styles/generated/colors.css",
+        "file:apps/web/src/styles/generated/fonts.css",
+        "file:apps/web/src/styles/generated/spacing.css",
+        "file:apps/web/src/styles/generated/typography.css",
+        "config:apps/web/src/themes/bundled/dark.theme.json",
+        "config:apps/web/src/themes/bundled/light.theme.json",
+        "config:apps/web/src/themes/bundled/minimal-dark.theme.json",
+        "config:apps/web/src/themes/bundled/minimal-light.theme.json",
+        "config:apps/website/bunfig.toml",
+        "config:apps/website/tsconfig.functions.json",
+        "config:apps/website/tsconfig.json",
+        "config:apps/website/tsconfig.test.json",
+        "config:apps/website/wrangler.jsonc",
+        "document:design-audit/buttons-migration.md",
+        "file:design-audit/buttons.html",
+        "document:extension-examples/palette/CHANGELOG.md",
+        "config:extension-examples/palette/tsconfig.json",
+        "config:extension-examples/palette/turbo.json",
+        "config:packages/artifact-tests/tsconfig.json",
+        "config:packages/contracts/tsconfig.json",
+        "config:packages/extension-api/tsconfig.json",
+        "document:packages/extension-sdk/CHANGELOG.md",
+        "config:packages/extension-sdk/tsconfig.dts.json",
+        "config:packages/extension-sdk/tsconfig.json",
+        "file:packages/extension-sdk/assets/extension.css",
+        "config:packages/locales/es.json",
+        "config:packages/locales/ja.json",
+        "config:packages/locales/ko.json",
+        "config:packages/locales/pl.json",
+        "config:packages/locales/ru.json",
+        "config:packages/locales/tsconfig.json",
+        "config:packages/locales/zh-CN.json",
+        "config:packages/locales/zh-TW.json",
+        "config:packages/pi-background-commands/tsconfig.json",
+        "config:packages/pi-dag/tsconfig.json",
+        "config:packages/pi-delegation/tsconfig.json",
+        "config:packages/pi-subagents/tsconfig.json",
+        "config:packages/pi-thinkrail-workflow/tsconfig.json",
+        "document:packages/pi-thinkrail-workflow/skills/brainstorming/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/brainstorming/amending-specs.md",
+        "document:packages/pi-thinkrail-workflow/skills/brainstorming/fixing-a-bug.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/assessing.md",
+        "file:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/brief-template.html",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/brief.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/challenging.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/hunting.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/intake.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/mapping.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/measuring.md",
+        "document:packages/pi-thinkrail-workflow/skills/reviewing-a-pr/posting.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/body.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/checks.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/creating.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/review-comments.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/screenshots.md",
+        "document:packages/pi-thinkrail-workflow/skills/shipping-a-pr/syncing.md",
+        "config:packages/pi-todos/tsconfig.json",
+        "config:packages/resource-renderers/tsconfig.json",
+        "config:packages/server/bunfig.toml",
+        "config:packages/server/tsconfig.json",
+        "document:packages/server/skills/about-thinkrail/reference/concepts.md",
+        "document:packages/server/skills/about-thinkrail/reference/links-and-community.md",
+        "document:packages/server/skills/about-thinkrail/reference/settings-and-data.md",
+        "document:packages/server/skills/about-thinkrail/reference/troubleshooting.md",
+        "document:packages/server/skills/about-thinkrail/reference/ui-and-shortcuts.md",
+        "document:packages/server/skills/making-thinkrail-extensions/reference/example.md",
+        "document:packages/server/skills/making-thinkrail-extensions/reference/server-half.md",
+        "document:packages/server/skills/making-thinkrail-extensions/reference/troubleshooting.md",
+        "document:packages/server/skills/making-thinkrail-extensions/reference/web-half.md",
+        "config:packages/shared/tsconfig.json",
+        "config:packages/spec-graph/tsconfig.json",
+        "config:packages/ui/tsconfig.json",
+        "config:packages/website-analytics/tsconfig.json",
+        "document:pi-extensions/ask-user-question/CHANGELOG.md",
+        "document:pi-extensions/ask-user-question/README.md",
+        "config:pi-extensions/ask-user-question/tsconfig.json",
+        "document:pi-extensions/next-steps/CHANGELOG.md",
+        "document:pi-extensions/next-steps/README.md",
+        "config:pi-extensions/next-steps/tsconfig.json",
+        "document:pi-extensions/session-insights/CHANGELOG.md",
+        "config:pi-extensions/session-insights/tsconfig.json",
+        "document:pi-extensions/visualize/CHANGELOG.md",
+        "document:pi-extensions/visualize/README.md",
+        "config:pi-extensions/visualize/tsconfig.json",
+        "config:thinkrail-extensions/ask-user-question/tsconfig.json",
+        "config:thinkrail-extensions/hint-mode/tsconfig.json",
+        "config:thinkrail-extensions/next-steps/tsconfig.json",
+        "config:thinkrail-extensions/outputs/tsconfig.json",
+        "config:thinkrail-extensions/session-insights/tsconfig.json",
+        "config:thinkrail-extensions/visualize/tsconfig.json",
+        "config:thinkrail-extensions/web-access/tsconfig.json",
+        "document:.agents/skills/upgrading-core-dependencies/SKILL.md",
+        "document:.agents/skills/upgrading-core-dependencies/playbooks/electrobun.md",
+        "document:.agents/skills/upgrading-core-dependencies/playbooks/pi.md",
+        "document:.changeset/README.md",
+        "config:.changeset/config.json",
+        "file:.gitattributes",
+        "file:.github/CODEOWNERS",
+        "config:.github/actions/build-binary/action.yml",
+        "file:.husky/pre-commit",
+        "document:.thinkrail/context/TASK-1179-conflation.md",
+        "config:.ua/config.json",
+        "file:apps/desktop/electrobun.config.ts",
+        "file:apps/desktop/src/startup.test.ts",
+        "document:apps/web/scripts/compiler-census.baseline.txt",
+        "file:apps/web/scripts/generate-favicons.ts",
+        "file:apps/web/src/extensions/fixtures/exotic-cards.js",
+        "file:apps/web/src/extensions/fixtures/not-an-extension.js",
+        "file:apps/web/src/extensions/fixtures/sibling.js",
+        "file:apps/web/src/extensions/fixtures/throws.js",
+        "file:apps/web/src/extensions/fixtures/weather-v2.js",
+        "file:apps/web/src/keybindings/sharedTwins.test.ts",
+        "file:apps/web/src/lib/chatActions.ts",
+        "file:apps/web/src/shell/askTheAgent.test.ts",
+        "file:apps/web/src/shell/topbarChrome.test.ts",
+        "config:apps/web/src/themes/theme.schema.json",
+        "file:apps/web/src/vite-env.d.ts",
+        "config:apps/website/content/authors.json",
+        "document:apps/website/content/blog/2026-08-19-introducing-thinkrail/index.md",
+        "document:apps/website/content/blog/2026-09-03-thinkrail-workspaces/index.md",
+        "document:apps/website/content/blog/2026-09-15-spec-graph/index.md",
+        "document:apps/website/content/blog/2026-10-01-pi-skills-and-desktop-apps/index.md",
+        "document:apps/website/content/blog/2026-10-18-thinkrail-0-2-0-review-the-turn/index.md",
+        "document:apps/website/content/blog/2026-10-28-gui-features/index.md",
+        "document:apps/website/content/blog/2026-10-29-thinkrail-0-3-0-whole-loop-one-window/index.md",
+        "document:apps/website/content/blog/2026-11-01-thinkrail-0-3-1-release/index.md",
+        "document:apps/website/content/blog/2026-11-06-the-chat/index.md",
+        "document:apps/website/content/blog/BLOG.md",
+        "document:apps/website/content/docs/DOCS.md",
+        "document:apps/website/content/docs/build-an-extension/index.md",
+        "document:apps/website/content/docs/extension-reference/index.md",
+        "file:apps/website/public/_headers",
+        "file:apps/website/public/_redirects",
+        "document:apps/website/public/robots.txt",
+        "file:apps/website/scripts/generate-favicons.ts",
+        "file:apps/website/src/components/Analytics.astro",
+        "file:apps/website/src/components/BaseHead.astro",
+        "file:apps/website/src/components/CliInstall.astro",
+        "file:apps/website/src/components/Copyright.astro",
+        "file:apps/website/src/components/DownloadThanks.astro",
+        "file:apps/website/src/components/IdeShell.astro",
+        "file:apps/website/src/components/InstallCommand.astro",
+        "file:apps/website/src/components/InstallLauncher.astro",
+        "file:apps/website/src/components/InstallPicker.astro",
+        "file:apps/website/src/content.config.ts",
+        "file:apps/website/src/fonts.test.ts",
+        "file:apps/website/src/layouts/BlogLayout.astro",
+        "file:apps/website/src/layouts/DocsLayout.astro",
+        "file:apps/website/src/layouts/ShellLayout.astro",
+        "file:apps/website/src/pages/404.astro",
+        "file:apps/website/src/pages/agentic-development/index.astro",
+        "file:apps/website/src/pages/agentic-ide/index.astro",
+        "file:apps/website/src/pages/attribution/claim/index.astro",
+        "file:apps/website/src/pages/blog/[slug].astro",
+        "file:apps/website/src/pages/blog/index.astro",
+        "file:apps/website/src/pages/blog/the-chat/languages.astro",
+        "file:apps/website/src/pages/docs/[slug].astro",
+        "file:apps/website/src/pages/docs/index.astro",
+        "file:apps/website/src/pages/extensions/index.astro",
+        "file:apps/website/src/pages/index.astro",
+        "file:apps/website/src/pages/vibecoding/index.astro",
+        "file:apps/website/src/styles.css",
+        "file:apps/website/src/testEnvironment.ts",
+        "file:biome-plugins/nullProto.grit",
+        "file:design-audit/buttons/index.html",
+        "config:design-audit/data/verification/buttons/summary.json",
+        "file:design-audit/tooling/build-buttons.ts",
+        "file:design-audit/tooling/verify-buttons.ts",
+        "file:e2e/fixtures/bin/central",
+        "file:e2e/fixtures/bin/code",
+        "file:e2e/fixtures/bin/github-ssh",
+        "file:e2e/fixtures/central-extension-error.ts.fixture",
+        "file:e2e/fixtures/central-extension.ts.fixture",
+        "file:e2e/fixtures/context-extension.ts.fixture",
+        "config:e2e/fixtures/extensions/broken-server/package.json",
+        "file:e2e/fixtures/extensions/broken-server/server.ts",
+        "config:e2e/fixtures/extensions/incompatible/package.json",
+        "file:e2e/fixtures/extensions/incompatible/server.ts",
+        "file:e2e/fixtures/extensions/incompatible/web.js",
+        "config:e2e/fixtures/extensions/throwing-card/package.json",
+        "file:e2e/fixtures/extensions/throwing-card/web.js",
+        "file:e2e/fixtures/signal-tree-child.ts",
+        "file:e2e/fixtures/speech-audio/dictation.wav",
+        "file:e2e/host.spec.ts",
+        "file:e2e/settings.spec.ts",
+        "file:e2e/shell.spec.ts",
+        "config:e2e/tsconfig.json",
+        "file:e2e/workflows/fixtures/brainstorming-mid-flow/session.jsonl",
+        "file:e2e/workflows/fixtures/brainstorming-mid-flow/workspace/SPEC.md.test",
+        "file:e2e/workflows/fixtures/brainstorming-mid-flow/workspace/TASK-verbose-logging.md.test",
+        "file:e2e/workflows/fixtures/brainstorming-mid-flow/workspace/src/resize/SPEC.md.test",
+        "config:packages/extension-api/src/manifestCases.json",
+        "file:packages/extension-api/src/server/descriptor.test.ts",
+        "file:packages/extension-api/src/sharedModules.ts",
+        "document:packages/extension-sdk/api/1.0.api.md",
+        "file:packages/extension-sdk/bin/thinkrail-extension.js",
+        "file:packages/extension-sdk/src/types/locales.d.ts",
+        "document:packages/pi-thinkrail-workflow/skills/asking-user-questions/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/choosing-a-workflow/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/importing-a-codebase/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/setting-up-a-project/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/starting-a-new-project/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/writing-specs/SKILL.md",
+        "document:packages/pi-thinkrail-workflow/skills/writing-workflow-skills/SKILL.md",
+        "document:packages/pi-todos/skills/todos/SKILL.md",
+        "file:packages/resource-renderers/src/bundler.d.ts",
+        "file:packages/resource-renderers/src/support/htmldiff.worker.ts",
+        "document:packages/server/skills/about-thinkrail/SKILL.md",
+        "document:packages/server/skills/configuring-thinkrail/SKILL.md",
+        "document:packages/server/skills/making-thinkrail-extensions/SKILL.md",
+        "document:packages/server/skills/managing-mcp-servers/SKILL.md",
+        "file:packages/server/src/agent/compactionSummary.test.ts",
+        "file:packages/server/src/agent/todoRecordShapes.test.ts",
+        "file:packages/server/src/host/channelSubscriptions.test.ts",
+        "file:packages/server/src/log/pino-roll.d.ts",
+        "file:packages/server/src/speech/fakeNemoSpeech.ts",
+        "file:packages/server/src/trash/procfs.d.ts",
+        "file:packages/server/test/isolatedHome.ts",
+        "file:packages/shared/scripts/generate-icons.ts",
+        "document:packages/spec-graph/core/bench/corpus/packages/locales/SPEC.md.txt",
+        "document:packages/spec-graph/core/bench/corpus/packages/server/src/history/SPEC.md.txt",
+        "document:packages/spec-graph/core/bench/corpus/packages/server/src/terminal/SPEC.md.txt",
+        "document:packages/spec-graph/core/bench/corpus/packages/server/src/watch/SPEC.md.txt",
+        "document:packages/spec-graph/core/bench/corpus/packages/spec-graph/SPEC.md.txt",
+        "document:packages/spec-graph/skills/spec-graph/SKILL.md",
+        "file:patches/@earendil-works%2Fpi-ai@1.6.1.patch",
+        "file:patches/@pierre%2Fdiffs@1.6.4.patch",
+        "file:patches/react-virtuoso@4.18.19.patch",
+        "config:pi-extensions/session-insights/test/golden/brainstorming-mid-flow.json",
+        "file:scripts/smoke-pure-pi-subagents.ts",
+        "file:thinkrail-extensions/session-insights/web/styles.d.ts",
+        "file:thinkrail-extensions/web-access/server/piWebAccess.d.ts",
+        "document:thinkrail-extensions/web-access/skills/librarian/SKILL.md"
+      ],
+      "interpretation": "独立配置、文档和资源可能没有已确认静态边，仍保留在所属架构层；未凭空增加关系。"
+    },
+    "applicationTestsRun": false,
+    "applicationTestsReason": "仅添加派生学习资料，无产品源码变更；使用图谱 schema、覆盖率、源码锚点、指纹与 Git 差异检查。"
+  },
+  "workflowNotes": [
+    "并行文件语义分析多次因用量限制终止。已完成的详细说明被保留，其余节点使用明确标记的结构摘要；并非所有文件均经过逐项深度语义审查。",
+    "官方结构提取未给出类方法范围和部分 memo/forwardRef 组件，使用 TypeScript AST 补足这些已知语法；脚本函数按源码顶层定义补充。",
+    "SQL 解析器将 attribution_create_quota 结束行报告为 59；核对源码后修正为 57。",
+    "调用边仅收录可确认的同文件直接调用；跨包关系以导入和包清单依赖为主，不构成完整运行时调用图。",
+    "多次语义子代理尝试受用量限制中断；后续整合、核心源码阅读、架构、导览和校验由主会话完成。",
+    "Louvain 批次划分保留全部文件；26 行批次诊断涉及大社区拆分和邻居上下文上限，不代表删除图谱导入边。",
+    "272 个孤立节点作为质量提示保留；最终校验无阻断错误。"
+  ],
+  "assembleReview": {
+    "fixedSectionOk": true,
+    "nodesRecovered": 0,
+    "edgesRestored": 0,
+    "crossBatchEdgesAdded": 0,
+    "typesRemapped": 0,
+    "complexityRemapped": 0,
+    "reviewMode": "main-session review after subagent quota interruptions",
+    "notes": [
+      "合并保留全部 12360 个节点；删除 11 条非有效生产/测试配对关系，按官方路径约定补充 20 条 tested_by。",
+      "全部 6883 条官方 importMap 内部导入均存在；无跨批次导入缺口。",
+      "8666 个符合收录规则的官方提取符号全部匹配。",
+      "详细语义分析仅覆盖部分节点；其余以 analysisLevel 标明结构摘要或文件元数据。",
+      "保留无已确认关系的独立文档、配置和素材节点，不用猜测关系消除孤立警告。"
+    ]
+  }
+}
