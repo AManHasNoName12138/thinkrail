@@ -15,6 +15,8 @@
 
 ## 查看方式
 
+首次阅读项目可先看 [ThinkRail 中文入门指南](../docs/UA_ONBOARDING.md)，按架构分层、关键概念和 11 步导览进入源码。
+
 检出 `study-notes` 分支后，在已安装 Understand-Anything 的 agent 中运行：
 
 ```text
