@@ -61,7 +61,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 	workspaceId,
 	tabId,
 	scope,
-	tabView,
+	view,
 	ignoreWhitespace,
 	section,
 	keptList,
@@ -77,7 +77,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 	workspaceId: string;
 	tabId: string;
 	scope: GitDiffScope;
-	tabView: DiffTabView | undefined;
+	view: DiffTabView;
 	ignoreWhitespace: boolean;
 	section: ChangesTabSection | undefined;
 	keptList: readonly string[] | undefined;
@@ -184,7 +184,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 		reload,
 		triage,
 	});
-	const { renderer, candidates, implementationKey, mobile, hunkActions } = surface;
+	const { renderer, candidates, implementationKey, hunkActions } = surface;
 	const reviewDrafts = useMemo<ReviewDraftPersistence>(
 		() => ({
 			rendererId: renderer.id,
@@ -197,7 +197,6 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 		}),
 		[path, renderer.id, tabId, updateReviewDraft, workspaceId],
 	);
-	const view = mobile ? "inline" : (tabView ?? "split");
 	const { dir, base } = splitPath(path);
 	const openAsTab = () => void openDiffInTab(workspaceId, scope, path, "keep");
 	const selectRenderer = (rendererId: string) =>
@@ -237,7 +236,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 				data-testid="changes-section-header"
 				data-focus-row-primary={mode === "single" || undefined}
 				tabIndex={-1}
-				className={`${mode === "stacked" ? "sticky top-0 z-10" : ""} flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8 focus-visible:focus-ring-inset`}
+				className={`${mode === "stacked" ? "sticky top-0 z-10" : ""} flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8 focus-visible:focus-ring-inset`}
 			>
 				{mode === "stacked" ? (
 					<IconButton
@@ -339,7 +338,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 					</DropdownMenu>
 					<Button
 						variant="ghost"
-						size="m"
+						size="s"
 						iconLeft={viewed ? CheckboxChecked : CheckboxBlank}
 						selected={viewed}
 						data-testid="changes-section-viewed"

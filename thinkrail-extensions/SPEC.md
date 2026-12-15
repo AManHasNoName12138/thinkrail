@@ -15,14 +15,14 @@ A **ThinkRail extension** is a workspace package `thinkrail-extensions/<name>/` 
 private) that composes a pi capability — usually a [[module-pi-extensions]] package, possibly a
 third-party pi package — with its ThinkRail-specific halves: what the host bundles into sessions or answers
 as queries, and how the web client presents the capability's tools or panels. The host composes extensions
-from **one registry file per side**. A user sees the server registry in Settings → Extensions & skills — plus
+from **one registry file per side**. A user sees the server registry in Settings → Extensions — plus
 the web-only entries below — and can switch each extension off (a host-level setting keyed on the
 descriptor `name`; the extension declares nothing for it). Extensions authored outside this repository are
 installed and loaded at runtime under the contract in § Installed extensions; everything else in this spec
 describes the built-in extensions.
 
 A **web-only extension** has no pi capability and no `./server` (hint mode, [[module-ext-hint-mode]]). The
-server catalog cannot list it, so Settings → Extensions & skills also lists every web registry entry that declares a
+server catalog cannot list it, so Settings → Extensions also lists every web registry entry that declares a
 `title`, renders no tool, declares no panel and that the catalog lacks (a tool renderer or a panel implies a
 server half, so ask-user-question's and session-insights' titles instead translate their catalog rows and
 name their Settings → Keyboard areas and cheatsheet sections), with the same `disabledExtensions` switch (the host carries unknown
@@ -35,8 +35,8 @@ action, rail icon or rail chord (the shell's one `openableExtensionPanels` rule,
 
 The first extension (`visualize`, [[module-ext-visualize]]) ships both halves; the host composes them from
 the two registry files below ([[submodule-server-extensions]], [[submodule-web-extensions]]). **Per-extension
-settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions & skills shows each as a nested
-switch under its extension (copy from locale keys; disabled while the extension is off; hidden for an older
+settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions shows each as a switch
+in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
 exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
@@ -86,8 +86,9 @@ pi drops its extensions and skills together.
   palette command per panel while it is openable, and a placeholder while the extension is off, missing,
   or the host is too old ([[submodule-web-shell]]). The entry points are generic seams: a `chatAction`
   opens the panel for a chat (the chat header's link, the chat's tab menu, the Chats list and recently
-  closed menus) and a `rail` puts its icon in the left rail's footer, its `command` naming one of the
-  extension's global `commands` as the rebindable chord that opens it ([[module-extension-api]]). A panel receives `PanelProps { host, params }` and
+  closed menus) and a `rail` puts its icon after the tools in the left rail's top group, its `command` naming one of the
+  extension's global `commands` as the rebindable chord that opens it, and a `badge` names a cheap query
+  whose count the shell shows on those entry points ([[module-extension-api]]). A panel receives `PanelProps { host, params }` and
   reaches the host only through that `PanelHost`, never the store or transport. **Plus named exports** for
   components the host uses directly (visualize exports `MermaidView` for fenced mermaid in chat
   markdown). Browser-only; never value-imports pi; heavy renderers and panels stay lazy.
@@ -230,8 +231,8 @@ server half composes, because a UI-only extension has none and the agent backend
 - Host runtime (`extensions.json`, install root, loader, status file, web-half URLs):
   [[submodule-server-extensions-installed]]; web runtime (shared modules, loader, tool registry):
   [[submodule-web-extensions]].
-- Settings → Extensions & skills rows, the install dialog and Browse: [[submodule-web-panels]]; the catalog read
-  behind Browse: [[submodule-server-extension-catalog]].
+- Settings → Extensions rows, the install dialog and the Discover tab: [[submodule-web-panels]]; the
+  catalog read behind Discover: [[submodule-server-extension-catalog]].
 - The agent's `making-thinkrail-extensions` skill: [[submodule-server-extensions-installed]] § Decisions,
   "The agent's path in".
 
@@ -241,8 +242,8 @@ server half composes, because a UI-only extension has none and the agent backend
   and no isolation: the server half can already run anything on the machine, so a second gate adds a
   prompt, not protection. Scope is **global only** — a repository cannot bring an extension into a
   teammate's app.
-- **One install flow, one list.** The existing Install package dialog and Installed list hold extensions
-  and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
+- **One install flow, one list.** The existing install dialog (Settings → Extensions → Discover → Install from a link…) and
+  the one Installed list hold extensions and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
   wins over a `pi` manifest in the same package: it is declared in ThinkRail's file, never in pi's
   settings, so its pi resources reach sessions only through its server half — one registration per tool.
 - **All-or-nothing versioning.** An extension built for an API the host does not support stays installed
@@ -382,7 +383,7 @@ minor and its own snapshot. It imports no pi value at runtime. The in-repo `exte
 
 **Catalog** — one file, `thinkrail.ai/extensions/catalog.json`, lists every npm package carrying the
 `thinkrail-extension` keyword whose latest `package.json` has a valid manifest. An extension distributed
-by git URL or folder installs but is not listed. The app's Browse reads this file; the website that
+by git URL or folder installs but is not listed. The app's Discover tab reads this file; the website that
 builds and publishes it ships separately.
 
 ```json
@@ -409,10 +410,10 @@ builds and publishes it ships separately.
 
 `title`, `author` and `repository` are optional. A listing shows which halves exist, not tool names:
 those live in code a catalog cannot run. **No preview images:** a manifest may carry `image`, but nothing
-fetches or shows it — an author-chosen URL would expose the address of every user who opened Browse —
-so the host accepts and ignores an `image` in the file. The app's Browse gets the file through the host,
+fetches or shows it — an author-chosen URL would expose the address of every user who opened Discover —
+so the host accepts and ignores an `image` in the file. The app's Discover tab gets the file through the host,
 never from the browser, and offers Install only for a listing whose `api` this app can load; an
-incompatible listing is marked and cannot be installed from Browse.
+incompatible listing is marked and cannot be installed from Discover.
 
 ## Members
 
@@ -424,4 +425,4 @@ incompatible listing is marked and cannot be installed from Browse.
 | `web-access` | third-party `pi-web-access` | shipped (server half). `./server` composes the package unchanged for parents and children (the host keeps its headless-search policy, which must outlive the switch) and ships its own `librarian` skill (upstream dropped it; `skillPackages` names the extension's own package); the first extension with skills. Renderers stay app-local (`apps/web/src/chat/tools/web`) until `Markdown`, `Collapsible` and `ToolFileLink` join the SDK. [[module-ext-web-access]]. |
 | `next-steps` | `@thinkrail/pi-next-steps` | shipped; the first `composerSuggestions` consumer. `./server` composes the portable package for parents only, appending ThinkRail's yes/no-vs-decision rule to its guidelines (its terminal row stays off because ThinkRail binds pi as `"rpc"`); `./web` registers the routine row plus the reader whose output the chat shows as chips above the composer. [[module-ext-next-steps]]. |
 | `outputs` | none — its `present_files` tool is defined inline | shipped; the first `artifactTools.published` declarer. The tool is ThinkRail-only (it publishes files of the workspace's artifacts folder to the Artifacts tool's Outputs view), so it lives in `./server` rather than `pi-extensions/`; `./web` draws the published files as bare file cards. [[module-ext-outputs]]. |
-| `session-insights` | `@thinkrail/pi-session-insights` (the library; its vanilla `/insights` entry is never composed) | shipped: the first query and panel consumer. `./server` answers the list, a session's header and Overview (`session.overview`: six cards from one trace revision) and its analysis (trace, details, turns, timelines, subagents, errors, context, cost, files), the statistics across sessions (findings, usage, hotspots, action sequences, slice comparison), the step alignment of two sessions, search, the user's labels and notes (in its `dataDir`) and exports into the asking workspace's Artifacts (HTML, Chrome trace, e2e fixture) over host-injected services; `./web` is the Session insights list with its day view, statistics and search, a per-session analysis panel — a tab, or a pane beside its open chat — and a two-session comparison panel (its process map is a lazy chunk with `@xyflow/react` and `@dagrejs/dagre`). No tools and no skills, so its switch refuses its queries and placeholders its panel. Its keys are local `commands` in the scope `session-insights.panel`, rebindable in Settings → Keyboard. It supersedes the package itself (`supersedesPackages`): a user who installed the vanilla `/insights` command for pi gets it in pi, not in ThinkRail sessions, where it would read with vanilla locators. [[module-ext-session-insights]]. |
+| `session-insights` | `@thinkrail/pi-session-insights` (the library; its vanilla `/insights` entry is never composed) | shipped: the first query and panel consumer. `./server` answers the list, a session's header and Overview (`session.overview`: six cards from one trace revision) and its analysis (trace, details, turns, timelines, subagents, errors, context, cost, files), the statistics across sessions (findings, usage, hotspots, action sequences, slice comparison), the step alignment of two sessions, search, the user's labels and notes (in its `dataDir`) and exports into the asking workspace's Artifacts (HTML, Chrome trace, e2e fixture) over host-injected services; `./web` is the Insights hub — one tab per workspace with the session list, the statistics, search, and the sessions and comparisons the user opened — plus a session's analysis and the two-session comparison as tabs of their own (its process map is a lazy chunk with `@xyflow/react` and `@dagrejs/dagre`). No tools and no skills, so its switch refuses its queries and placeholders its panel. Its keys are local `commands` in the scope `session-insights.panel`, rebindable in Settings → Keyboard. It supersedes the package itself (`supersedesPackages`): a user who installed the vanilla `/insights` command for pi gets it in pi, not in ThinkRail sessions, where it would read with vanilla locators. [[module-ext-session-insights]]. |

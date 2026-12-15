@@ -53,6 +53,7 @@ import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { NoticeLink } from "./ExtraUsageNotice";
 import { ToolPromptSlot } from "./ExtUiPrompt";
 import { FileChip } from "./FileChip";
+import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
 import { ReviewPackageComments } from "./ReviewPackageComments";
@@ -79,7 +80,7 @@ function ChatTurnViewImpl({
 }: {
 	row: ChatRow;
 	workspaceRoot?: string | undefined;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	agentResponded: boolean;
 	isFinalAnswer: boolean;
 	onOpenSpec?: ((path: string) => void) | undefined;
@@ -233,7 +234,7 @@ function AttachmentChip({ label, img }: { label: string; img: WireImage }) {
 				label={label}
 			/>
 			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent data-testid="chat-attachment-dialog" className="w-auto max-w-[95vw] gap-8">
+				<DialogContent size="fit" data-testid="chat-attachment-dialog" className="gap-8">
 					<DialogHeader>
 						<DialogTitle>{label}</DialogTitle>
 					</DialogHeader>
@@ -999,7 +1000,11 @@ const ROUND_STATUS = {
 	error: { icon: CircleAlert, label: null, timedLabel: "chat.divider.errorAfter" },
 } as const;
 
-function roundStatus(t: Translator, outcome: TurnDividerData["outcome"], elapsed: string | null) {
+export function roundStatus(
+	t: Translator,
+	outcome: TurnDividerData["outcome"],
+	elapsed: string | null,
+) {
 	if (!outcome) return elapsed ? { outcome, icon: Clock, text: elapsed } : null;
 	const { icon, label, timedLabel } = ROUND_STATUS[outcome];
 	const text = elapsed ? t(timedLabel, { elapsed }) : label && t(label);
@@ -1022,7 +1027,7 @@ function RoundStatus({ status }: { status: NonNullable<ReturnType<typeof roundSt
 
 export interface StillRunning {
 	count: number;
-	onOpen: () => void;
+	onOpen: (opener: HTMLElement) => void;
 }
 
 export function TurnDivider({
@@ -1157,7 +1162,8 @@ export function TurnDivider({
 							size="s"
 							iconLeft={WorkingStack}
 							data-testid="turn-divider-running"
-							onClick={running.onOpen}
+							data-resources-opener=""
+							onClick={(event) => running.onOpen(event.currentTarget)}
 						>
 							{t("chat.divider.stillRunning", { count: running.count })}
 						</Button>

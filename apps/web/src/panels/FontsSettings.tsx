@@ -3,6 +3,8 @@ import {
 	FONT_WEIGHT_OFFSET,
 	type FontChoice,
 	type FontRole,
+	TERMINAL_FONT_SIZE,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -28,6 +30,8 @@ import {
 	SettingsNumberField,
 	SettingsRow,
 	SettingsSlider,
+	SettingsSliderScale,
+	sliderOffsetLabel,
 	useSettingsDraft,
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
@@ -61,7 +65,13 @@ const FALLBACK_ENTRIES = {
 	code: SETTING.codeFallbacks,
 } as const;
 
-export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
+export function FontPreview({
+	codeFontSize,
+	terminalFontSize,
+}: {
+	codeFontSize: number;
+	terminalFontSize: number | null;
+}) {
 	const t = useT();
 	return (
 		<div
@@ -114,9 +124,11 @@ export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
 				</div>
 				<div className="flex min-w-0 flex-col gap-4">
 					<span className="text-text-subtle tr-text-eyebrow">
-						{t("settings.appearance.fonts.preview.terminal", { size: codeFontSize })}
+						{t("settings.appearance.fonts.preview.terminal", {
+							size: terminalFontSize ?? codeFontSize,
+						})}
 					</span>
-					<pre className="tr-code-block m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
+					<pre className="tr-code-terminal m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
 						{TERMINAL_SAMPLE.join("\n")}
 					</pre>
 				</div>
@@ -263,7 +275,7 @@ function FontRow({ catalog, font }: { catalog: FontCatalog; font: FontChoiceStat
 				}}
 			/>
 			{unavailable ? (
-				<div className="border-border-muted border-b py-12">
+				<div className="border-border-muted border-b py-settings-row-inset">
 					<SettingsNotice variant="warning" testId={`font-${role}-unavailable`}>
 						{t("settings.appearance.fonts.unavailable", {
 							family: shown,
@@ -319,7 +331,7 @@ function WeightRow({
 	onCommit: (next: number) => Promise<boolean>;
 }) {
 	const t = useT();
-	const { draft, setDraft, submit, commitDraft } = useSettingsDraft({
+	const { draft, setDraft, submit, commitDraft, discard } = useSettingsDraft({
 		saved: String(value),
 		isValid: () => true,
 		commit: (next) =>
@@ -330,42 +342,45 @@ function WeightRow({
 	});
 	useEffect(() => () => previewFontWeightOffset(null), []);
 	const offset = Number(draft);
-	const shown = offset === 0 ? t("common.default") : offset > 0 ? `+${offset}` : `−${-offset}`;
+	const weightLabel = (value: number) => sliderOffsetLabel(value, t("common.default"));
+	const shown = weightLabel(offset);
 	return (
 		<>
 			<SettingsRow
 				{...settingProps(t, SETTING.textWeight)}
 				testId="font-weight"
 				control={
-					<div className="flex items-center gap-8 text-text-muted tr-text-metadata">
-						<span>{t("settings.appearance.fonts.weightLighter")}</span>
-						<div className="w-160">
-							<SettingsSlider
-								label={t("settings.appearance.fonts.weight")}
-								valueText={shown}
-								value={offset}
-								min={FONT_WEIGHT_OFFSET.min}
-								max={FONT_WEIGHT_OFFSET.max}
-								step={FONT_WEIGHT_OFFSET.step}
-								marker={FONT_WEIGHT_OFFSET.default}
-								testId="font-weight-input"
-								onChange={(next) => {
-									setDraft(String(next));
-									previewFontWeightOffset(next);
-								}}
-								onCommit={commitDraft}
-							/>
-						</div>
-						<span>{t("settings.appearance.fonts.weightHeavier")}</span>
-						<span
-							data-testid="font-weight-value"
-							className="w-64 text-right text-text-default tr-text-ui"
-						>
-							{shown}
-						</span>
-					</div>
+					<SettingsSliderScale
+						lowLabel={t("settings.appearance.fonts.weightLighter")}
+						highLabel={t("settings.appearance.fonts.weightHeavier")}
+						valueText={shown}
+						reservedTexts={[
+							weightLabel(0),
+							weightLabel(FONT_WEIGHT_OFFSET.min),
+							weightLabel(FONT_WEIGHT_OFFSET.max),
+						]}
+						valueTestId="font-weight-value"
+					>
+						<SettingsSlider
+							label={t("settings.appearance.fonts.weight")}
+							valueText={shown}
+							value={offset}
+							min={FONT_WEIGHT_OFFSET.min}
+							max={FONT_WEIGHT_OFFSET.max}
+							step={FONT_WEIGHT_OFFSET.step}
+							marker={FONT_WEIGHT_OFFSET.default}
+							testId="font-weight-input"
+							onChange={(next) => {
+								setDraft(String(next));
+								previewFontWeightOffset(next);
+							}}
+							onCommit={commitDraft}
+							onCancel={() => previewFontWeightOffset(Number(discard()))}
+						/>
+					</SettingsSliderScale>
 				}
 				reset={{
+					reserve: true,
 					changed: value !== DEFAULT_FONT_PREFERENCE.fontWeightOffset,
 					onReset: () => {
 						previewFontWeightOffset(DEFAULT_FONT_PREFERENCE.fontWeightOffset);
@@ -374,7 +389,9 @@ function WeightRow({
 				}}
 			/>
 			{hints.length > 0 ? (
-				<div className="flex flex-col gap-4 border-border-muted border-b py-12">{hints}</div>
+				<div className="flex flex-col gap-4 border-border-muted border-b py-settings-row-inset">
+					{hints}
+				</div>
 			) : null}
 		</>
 	);
@@ -429,11 +446,46 @@ export function InterfaceFontsGroup() {
 	);
 }
 
+export function TerminalSizeRow() {
+	const t = useT();
+	const supported = useAppStore(
+		(state) =>
+			state.protocolVersion !== null &&
+			state.protocolVersion >= TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	);
+	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
+	const reset = useConfigReset("terminalFontSize", "settings.appearance.fonts.changeFailed");
+	if (!supported) return null;
+	const failure = t("settings.appearance.fonts.changeFailed");
+	return (
+		<SettingsRow
+			{...settingProps(t, SETTING.terminalSize)}
+			testId="font-terminal-size"
+			control={
+				<SettingsNumberField
+					label={t("settings.appearance.fonts.terminalSizeInput")}
+					value={terminalFontSize}
+					min={TERMINAL_FONT_SIZE.min}
+					max={TERMINAL_FONT_SIZE.max}
+					placeholder={String(codeFontSize)}
+					unit={t("settings.appearance.fonts.sizeUnit")}
+					testId="font-terminal-size-input"
+					onCommit={(size) => saveSettings({ terminalFontSize: size }, failure)}
+					onClear={() => saveSettings({ terminalFontSize: null }, failure)}
+				/>
+			}
+			reset={reset}
+		/>
+	);
+}
+
 export function CodeFontsGroup() {
 	const t = useT();
 	const catalog = useFontCatalog();
 	const font = useFontChoice("code");
 	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
 	const codeLigatures = useAppStore((state) => state.codeLigatures);
 	const sizeReset = useConfigReset("codeFontSize", "settings.appearance.fonts.changeFailed");
 	const ligaturesReset = useConfigReset("codeLigatures", "settings.appearance.fonts.changeFailed");
@@ -460,6 +512,7 @@ export function CodeFontsGroup() {
 				}
 				reset={sizeReset}
 			/>
+			<TerminalSizeRow />
 			<SettingsRow
 				{...settingProps(t, SETTING.ligatures)}
 				testId="font-ligatures-row"
@@ -475,8 +528,8 @@ export function CodeFontsGroup() {
 				reset={ligaturesReset}
 			/>
 			<FallbackRow catalog={catalog} font={font} />
-			<div className="py-12">
-				<FontPreview codeFontSize={codeFontSize} />
+			<div className="py-settings-row-inset">
+				<FontPreview codeFontSize={codeFontSize} terminalFontSize={terminalFontSize} />
 			</div>
 		</SettingsGroup>
 	);

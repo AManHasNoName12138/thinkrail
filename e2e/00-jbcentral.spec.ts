@@ -5,6 +5,7 @@ import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	expandModelGroup,
+	keepComposerFull,
 	modelGroupToggle,
 	openAppFresh,
 	openFixtureProject,
@@ -71,6 +72,9 @@ test("connects and follows external add, replacement, and remove without a host 
 		.getByTestId("default-model-row")
 		.getByTestId("model-selector")
 		.click();
+	await expect(
+		page.getByRole("combobox", { name: "Search models… (append a level: opus high)", exact: true }),
+	).toBeVisible();
 	await revealModelGroups(page);
 	await expandModelGroup(page, "e2e-central");
 	await expect(
@@ -239,6 +243,7 @@ test("a failed Update leaves the outdated guidance in place instead of a false r
 test("disconnect removes Central from new chats while an existing live chat keeps its model", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openFixtureProject(page);
 	await openProviders(page);
 	await waitForCentralState(page, "supported");
@@ -250,7 +255,10 @@ test("disconnect removes Central from new chats while an existing live chat keep
 	await page.getByTestId("model-selector").click();
 	await revealModelGroups(page);
 	await expandModelGroup(page, "e2e-central");
-	await page.locator('[data-testid="model-option"][data-model-id="e2e-central-model"]').click();
+	await page
+		.locator('[data-testid="model-option"][data-model-id="e2e-central-model"]')
+		.last()
+		.click();
 	await expect(page.getByTestId("model-selector")).toContainText("Synthetic JetBrains AI model");
 
 	await openProviders(page);

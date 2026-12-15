@@ -27,13 +27,15 @@ pi does not export `loadMcpConfig` / `validateMcpServerConfig` / its writers, an
 and `dist/extensions/mcp/config.js` (MIT). The rules that matter for safety are the same by
 construction and pinned by `config.test.ts`, which runs the same fixtures through pi's installed loader
 (reached by its dist path, since the package `exports` map hides it) and ours: server-name charset,
+the shared `enabled` / `protocol` / `description` / `timeout` fields,
 exposure values and the `codemode-deferred` alias, `toolExposure` shape, `type: "sse"` rejection,
 URL/`headers`/`args`/`env`/`cwd` typing, OAuth (`callbackUrl` loopback-only, `callbackPort`
 consistency, CIMD constraints, `authServerMetadataUrl`), `auth.provider` only with https or loopback and
 **never in the project file**, project override entries (`enabled` / `exposure` / `toolExposure` only, on
 an existing global server, reported merged with `scope: "global"` and an `override` path), and the
-`-`/`_` namespace clash. Re-verify on every pi bump; a parity failure is a port bug, never a reason to
-relax a rule. One leading UTF-8 BOM is ignored consistently by the loader, writers, and raw-entry
+`-`/`_` namespace clash. The port checks in pi's order (shared fields, transport fields, exposures,
+`auth`), so an entry with several mistakes reports pi's first error. Re-verify on every pi bump; a
+parity failure is a port bug, never a reason to relax a rule. One leading UTF-8 BOM is ignored consistently by the loader, writers, and raw-entry
 occupancy/fingerprint reads. A successful edit writes ordinary JSON without the BOM; a refused edit or
 removal of an absent name preserves the original bytes. This keeps Windows-authored files editable
 without bypassing approvals or treating an occupied name as absent.
@@ -71,7 +73,8 @@ without bypassing approvals or treating an occupied name as absent.
   token-prefixed arguments masked; `${VAR}` references stay, and arguments with spaces, quotes or nothing in
   them are JSON-quoted so the line is unambiguous (the approve dialog shows it as what runs).
 - `status.ts` — parsers for pi's two status texts (`formatStatus` lines `name: state[, N tools] (exposure)`
-  with indented errors, and the startup attention notice) and `deriveMcpServerStatuses()`; the formats are
+  with indented errors, and the startup attention notice, whose stateless demoted-tools lines are
+  collected redacted into `warnings` without altering server states) and `deriveMcpServerStatuses()`; the formats are
   pinned by fixtures and re-checked on every pi bump; multiline configuration diagnostics do not discard
   valid server rows, and parsed details are redacted before anything else sees them.
 - `log.ts` — `readMcpServerLog(name)` → `McpServerLog`: pi appends every `notifications/message` a
@@ -152,7 +155,15 @@ without bypassing approvals or treating an occupied name as absent.
   through `policy().toolGrants` on every call (`grantedMcpTools`): a grant counts only while its `target`
   — SHA-256 of the effective entry's `command` + `args`, or `url`, as written — still matches, so env,
   header or exposure edits keep it and a new command or URL asks again. Tools are keyed by pi's tool name,
-  the only name the guard sees (pi's `ToolInfo` carries no raw MCP tool name). Grants live in the project
+  the only name the guard sees (pi's `ToolInfo` carries no raw MCP tool name).
+  - **Namespace proxies.** An adapter such as pi-mcp-adapter may register a single `mcp__<server>` tool
+    with no tool part and no `namespace`, taking `{ tool, args }` as input. pi's own MCP tools always carry
+    a namespace. For such a proxy call, the title names the target from `input.tool`, but only when that
+    value is a tool-shaped name (letters, digits, `_`, `.`, `-`, at most 128). Any other value shows an empty
+    target, so model-written text never reaches the heading.
+  - **What "Allow in this chat" covers.** For a proxy it covers that proxy and target pair, never the whole
+    server, matching what the dialog named. A proxy carries no `readOnlyHint` and no namespace, so it is
+    always asked and never offered Always allow. Grants live in the project
   record, never in `.pi/mcp.json`, which a repository could ship pre-granted. Its `extensions` also carry the engine (`engine.ts`) with the session's `loadConfig`
   (`loadHostMcpConfig` over `getAgentDir()`, the session `cwd`, `ctx.isProjectTrusted()` and the injected
   project policy). The host extension is an always-loaded inline factory, so its factory starts every load:
@@ -169,7 +180,7 @@ without bypassing approvals or treating an occupied name as absent.
 - `engine.ts` — `createMcpEngine({ loadConfig, lockSignIns?, openUrl?, onCommandSettled? })` →
   `{ extensions, shutdown }`: pi's two built-in descriptors (`mcp` = `createMcpExtension`, `tool-search`),
   `replaceable: true, builtin: true` exactly like pi's CLI; their names are `HOST_BUILTIN_EXTENSION_NAMES`,
-  which the pi packages catalog lists as the host's "pi built-in" rows (pi's `codemode` and `llama.cpp`
+  which the pi packages catalog lists as the host's built-ins (the MCP servers page's "Engine features" rows) (pi's `codemode` and `llama.cpp`
   are not loaded by ThinkRail and never appear). Optional host callbacks deliver Settings
   authorization URLs through `openUrl` and invalidate status after mutating commands. Ordinary chats
   never open a browser on the host. The `mcp` factory first registers its own

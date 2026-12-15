@@ -52,6 +52,7 @@ import {
 	startProjectlessChat,
 	supportsChatContinuation,
 } from "./chatActions";
+import { SectionHeader } from "./SectionHeader";
 import {
 	focusTreeItemOnMenuClose,
 	Tree,
@@ -84,6 +85,7 @@ export function ChatsSection({
 	const chats = useAppStore(useShallow(selectChatWorkspaces));
 	const loaded = useAppStore((s) => (container ? s.workspaces[container.id] !== undefined : false));
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const collapsed = useAppStore((s) => s.collapsedPanelSections.chats === true);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const editors = useEditors();
@@ -106,8 +108,17 @@ export function ChatsSection({
 
 	return (
 		<section data-testid="chats-section" className="flex flex-col gap-4">
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.chats.title")}</span>
+			<SectionHeader
+				title={t("panels.chats.title")}
+				collapsed={collapsed}
+				count={chats.length}
+				needsAttention={chats.some((chat) =>
+					selectWorkspaceNeedsAttention(stateProjection, chat.id),
+				)}
+				isRunning={chats.some((chat) => selectWorkspaceIsRunning(stateProjection, chat.id))}
+				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
+				testId="chats-section"
+			>
 				<IconButton
 					icon={Plus}
 					label={t("panels.chats.newChat")}
@@ -118,8 +129,8 @@ export function ChatsSection({
 					disabled={starting}
 					onClick={newChat}
 				/>
-			</header>
-			{chats.length === 0 ? (
+			</SectionHeader>
+			{collapsed ? null : chats.length === 0 ? (
 				<p data-testid="chats-empty" className="px-8 pb-4 tr-text-metadata text-text-subtle">
 					{t("panels.chats.empty")}
 				</p>
@@ -189,6 +200,7 @@ function ChatRow({
 			? (s.projects.find((project) => project.id === link.projectId)?.name ?? null)
 			: null;
 	});
+	const twoLine = pending || Boolean(continuedProject);
 	const openMenuFromContext = (event: MouseEvent) => {
 		event.preventDefault();
 		setMenuOpen(true);
@@ -209,7 +221,8 @@ function ChatRow({
 				data-deletion-pending={pending || undefined}
 				onContextMenu={openMenuFromContext}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-8 transition-colors",
+					"group relative flex min-w-0 items-center gap-8 rounded-sm pr-4 pl-8 transition-colors",
+					twoLine ? "min-h-panel-two-line-row" : "min-h-panel-row",
 					isActive || menuOpen ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
@@ -229,39 +242,50 @@ function ChatRow({
 						else return;
 						event.preventDefault();
 					}}
-					className="flex min-w-0 flex-1 items-center gap-4 text-left focus-visible:focus-ring-inset"
+					className="flex min-w-0 flex-1 items-center self-stretch text-left focus-visible:focus-ring-inset"
 				>
-					{isRunning ? (
-						<RunningIcon className={cn("size-14", isActive ? "text-primary" : "text-text-muted")} />
-					) : (
-						<Icon
-							className={cn("size-14 shrink-0", isActive ? "text-primary" : "text-text-muted")}
-						/>
-					)}
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span
-							data-testid="chat-title"
-							data-title-source={label.source}
-							title={label.tooltip}
-							className={cn(
-								"truncate tr-text-ui leading-tight",
-								isActive ? "text-primary" : "text-text-muted",
-							)}
-						>
-							{label.text}
-						</span>
-						{pending ? (
-							<span className="truncate text-feedback-warning tr-text-metadata leading-tight">
-								{t("panels.chats.deletionPending")}
-							</span>
-						) : continuedProject ? (
+					<span
+						className={cn("flex min-w-0 flex-1 gap-4", twoLine ? "items-start" : "items-center")}
+					>
+						{isRunning ? (
+							<RunningIcon
+								className={cn(
+									"size-14",
+									twoLine && "mt-2",
+									isActive ? "text-primary" : "text-text-muted",
+								)}
+							/>
+						) : (
+							<Icon
+								className={cn(
+									"size-14 shrink-0",
+									twoLine && "mt-2",
+									isActive ? "text-primary" : "text-text-muted",
+								)}
+							/>
+						)}
+						<span className="flex min-w-0 flex-1 flex-col">
 							<span
-								data-testid="chat-continued"
-								className="truncate text-text-subtle tr-text-metadata leading-tight"
+								data-testid="chat-title"
+								data-title-source={label.source}
+								title={label.tooltip}
+								className={cn("truncate tr-text-ui", isActive ? "text-primary" : "text-text-muted")}
 							>
-								{t("panels.chats.continuedTo", { project: continuedProject })}
+								{label.text}
 							</span>
-						) : null}
+							{pending ? (
+								<span className="truncate text-feedback-warning tr-text-metadata">
+									{t("panels.chats.deletionPending")}
+								</span>
+							) : continuedProject ? (
+								<span
+									data-testid="chat-continued"
+									className="truncate text-text-subtle tr-text-metadata"
+								>
+									{t("panels.chats.continuedTo", { project: continuedProject })}
+								</span>
+							) : null}
+						</span>
 					</span>
 				</button>
 				{needsAttention ? <AttentionDot /> : null}

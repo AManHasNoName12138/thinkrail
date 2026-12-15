@@ -111,15 +111,20 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   ([[module-ext-hint-mode]]); sidebar trees search their rows on `S`.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
   steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
-  ([[submodule-web-chat]], [[submodule-server-agent]]).
-- **Session insights** — a local, on-demand breakdown of past sessions per project: a list with
+  ([[submodule-web-chat]], [[submodule-server-agent]]); a Context tool beside the TODO list shows live what
+  fills the active chat's context window — system prompt, tools, skills, project context, messages, free
+  space and the auto-compact reserve — and compacts it on demand ([[submodule-web-panels]]); an opt-in, never-blocking hint offers to save a
+  prompt the user keeps sending across sessions as a skill, a template or an `AGENTS.md` rule
+  ([[submodule-server-history]], [[submodule-server-authoring]]).
+- **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
+  tab per workspace that holds the project's views, the sessions the user opened (from the list, a
+  finding, a search hit or a chat) and their comparisons, kept across reloads, landing on a project
+  overview of cards, with the count of findings to look at on its rail icon and a chat's Insights link: a list with
   pi-recorded tokens/cost, tool calls, errors, subagents and outcomes, every number with its origin, and
   per session an overview, a trace of its turns, model and tool calls on a shared timeline with redacted
-  call details and a jump into the chat — opened beside the chat it analyses when that chat is open,
-  where a picked call shows in place, and in its own tab otherwise and from the list —, each call's
-  context and cache with a read-only diff of adjacent requests, why it was expensive, and the files it
-  touched; across sessions, rule-based "what to do" findings with their
-  evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
+  call details and a jump into the chat, each call's context and cache with a read-only diff of
+  adjacent requests, why it was expensive, and the files it touched; across sessions, rule-based "what
+  to do" findings with their evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
   action sequences (a transition matrix, a process map, what follows a failed call), two slices compared
   with bootstrap intervals, two sessions' calls aligned step by step, and faceted search of events
   across sessions that opens the analysis at a hit; the user's labels and notes on sessions (kept by
@@ -189,11 +194,11 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   [[module-ext-next-steps]]).
 - **Pi packages** — install a pi package by source (npm, git or a local folder) from Settings, for the
   user or for a repository, and see everything pi loads: each package's extensions, skills and prompts
-  with their tools, hand-dropped extension files, and pi's built-ins — switching any of them off in pi's
+  with their tools, hand-dropped extension files, and pi's built-ins (on the MCP servers page) — switching any of them off in pi's
   own settings format, a whole package through a ThinkRail setting. Changes reach open chats when their
   turn ends ([[submodule-server-agent-packages]], [[submodule-web-panels]]).
 - **ThinkRail extensions** — install an extension by npm name, git URL or folder from Settings, or from
-  the in-app Browse of the community catalog; it adds agent tools, skills, boolean settings, interactive
+  the in-app Discover tab of the community catalog; it adds agent tools, skills, boolean settings, interactive
   tools and its own chat cards, is installed for the user in every project, and is switched off or
   removed in Settings. Anyone can build and publish one with the extension SDK, and a published one is
   listed on thinkrail.ai/extensions automatically; asked to, the agent writes one and installs it itself
@@ -215,9 +220,11 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   colours in `~/.thinkrail/themes`, live on save ([[submodule-web-themes]]).
 - **Fonts** — the interface and code fonts are the user's choice among the bundled faces, the fonts
   installed on the host machine, and font files added in Settings (kept in `~/.thinkrail/fonts`), with
-  fallback fonts, a code size, code ligatures and one text-weight knob; one choice per host, applied at
-  once in every window, and a font missing on a device falls back to the bundled face with a warning
-  ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+  fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
+  one choice per host, applied at once in every window, and a font missing on a device falls back to the
+  bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+- **Density** — one slider makes every list row, header strip and settings row denser or roomier in five
+  steps without touching text size; each client keeps its own choice ([[web-spacing]]).
 - **Brand** — ThinkRail green accent (bright on dark themes, deepened on light ones so it clears AA on
   both), a Darcula-family dark background, Orbitron for the brand display role, Geist and JetBrains Mono
   as the default UI and code faces ([[submodule-web-themes]], [[web-typography]]).

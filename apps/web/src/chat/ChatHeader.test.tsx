@@ -1,91 +1,95 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { currentTranslator } from "@thinkrail/locales/react";
+import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ChatAction } from "@/lib";
-import { ChatHeader, chatHeaderLinks } from "./ChatHeader";
+import { ChatHeader, headerNeedsAttention } from "./ChatHeader";
+import { chatHeaderItems } from "./chatHeaderItems";
 
 const stats = {
 	sessionId: "s1",
 	totalMessages: 2,
 	tokens: { input: 14_000, output: 1_500, cacheRead: 0, cacheWrite: 0, total: 15_500 },
 	cost: 0.42,
+	contextUsage: { tokens: 62_000, contextWindow: 200_000, percent: 31 },
 };
 
-test("the header's links sit after the usage figures, before Resources, only when the chat offers any", () => {
-	const header = (links?: Parameters<typeof ChatHeader>[0]["links"]) =>
-		renderToStaticMarkup(
-			<ChatHeader
-				stats={stats}
-				statusEntries={[]}
-				{...(links ? { links } : {})}
-				resources={<span data-testid="resources" />}
-			/>,
-		);
-	expect(header()).not.toContain("chat-header-link");
-	const html = header([{ id: "insights.session", label: "Session analysis", onOpen: () => {} }]);
-	expect(html).toContain('data-action="insights.session"');
-	expect(html).toContain(">Session analysis<");
-	const order = ["session-stats", "chat-header-link", 'data-testid="resources"'].map((marker) =>
-		html.indexOf(marker),
+const header = (props: Partial<Parameters<typeof ChatHeader>[0]> = {}) =>
+	renderToStaticMarkup(
+		<TooltipProvider>
+			<ChatHeader stats={stats} statusEntries={[]} {...props} />
+		</TooltipProvider>,
 	);
-	expect(order.every((at) => at >= 0)).toBe(true);
-	expect([...order].sort((a, b) => a - b)).toEqual(order);
+
+test("the header row keeps only the cost, a short context figure and the More menu", () => {
+	const html = header({ onOpenContext: () => {} });
+	expect(html).toMatch(/data-testid="session-stats"[^>]*>[\s\S]*\$0\.420/);
+	expect(html).toMatch(
+		/<button type="button" data-testid="session-stats-context"[\s\S]*31%<\/button>/,
+	);
+	expect(html).not.toContain("31.0%/200k");
+	expect(html).not.toContain("↑14k");
+	expect(html).toContain('data-testid="chat-header-more"');
+	expect(html).toContain('aria-label="More"');
+	expect(html).toMatch(/data-testid="session-stats"[^>]*class="[^"]*@max-md:hidden/);
 });
 
-describe("an action that opens beside the chat", () => {
-	const runs: string[] = [];
-	const action = (id: string, pane?: true): ChatAction => ({
-		id,
-		label: id,
-		menuLabel: id,
-		icon: () => null,
-		run: ({ sessionId }) => runs.push(`${id}:${sessionId}`),
-		...(pane ? { pane } : {}),
+test("without a way to open it, the context figure stays plain text", () => {
+	const html = header();
+	expect(html).not.toContain("session-stats-context");
+	expect(html).toContain("31%");
+});
+
+test("the More trigger carries a dot only when something inside needs attention", () => {
+	const t = currentTranslator();
+	const calm = chatHeaderItems(t, {
+		resources: {
+			activeCount: 2,
+			working: false,
+			mcpAttention: 0,
+			onOpen: () => {},
+			onOpenMcpSettings: () => {},
+		},
+		skills: { stale: false, onOpen: () => {} },
 	});
-	const actions = [action("insights.session", true), action("insights.export")];
-	const target = { workspaceId: "w1", sessionId: "s1" };
+	expect(headerNeedsAttention(calm, [])).toBe(false);
+	expect(header({ items: calm })).not.toContain("data-attention");
+	expect(
+		headerNeedsAttention(calm, [
+			{ id: "insights.hub", label: "Insights", onOpen: () => {}, badge: { count: 3, label: "3" } },
+		]),
+	).toBe(true);
+	const stale = chatHeaderItems(t, { resources: null, skills: { stale: true, onOpen: () => {} } });
+	expect(header({ items: stale })).toContain('data-attention="true"');
+});
 
-	test("is a toggle, pressed while its pane shows, that closes the pane when pressed again", () => {
-		runs.length = 0;
-		let closed = 0;
-		const closePane = () => {
-			closed += 1;
-		};
-		const shut = chatHeaderLinks(actions, target, undefined);
-		expect(shut.map(({ id, pressed }) => [id, pressed])).toEqual([
-			["insights.session", false],
-			["insights.export", undefined],
-		]);
-		shut[0]?.onOpen();
-		expect(runs).toEqual(["insights.session:s1"]);
-
-		const open = chatHeaderLinks(actions, target, { id: "insights.session", onClose: closePane });
-		expect(open[0]?.pressed).toBe(true);
-		open[0]?.onOpen();
-		open[1]?.onOpen();
-		expect(closed).toBe(1);
-		expect(runs).toEqual(["insights.session:s1", "insights.export:s1"]);
-
-		const other = chatHeaderLinks(actions, target, { id: "notes.outline", onClose: closePane });
-		expect(other[0]?.pressed).toBe(false);
-	});
-
-	test("renders as a pressed button beside the plain links", () => {
-		const html = (pressed: boolean) =>
-			renderToStaticMarkup(
-				<ChatHeader
-					stats={stats}
-					statusEntries={[]}
-					links={chatHeaderLinks(
-						actions,
-						target,
-						pressed ? { id: "insights.session", onClose: () => {} } : undefined,
-					)}
-				/>,
-			);
-		expect(html(true)).toMatch(
-			/<button[^>]*aria-pressed="true"[^>]*data-testid="chat-header-toggle"[^>]*data-action="insights.session"/,
-		);
-		expect(html(false)).toContain('aria-pressed="false"');
-		expect(html(false)).toContain('data-testid="chat-header-link" data-action="insights.export"');
-	});
+test("the Resources row says the live count, unknown while not authoritative, and breathes only while work runs", () => {
+	const t = currentTranslator();
+	const row = (activeCount: number | null, working: boolean, mcpAttention = 0) =>
+		chatHeaderItems(t, {
+			resources: {
+				activeCount,
+				working,
+				mcpAttention,
+				onOpen: () => {},
+				onOpenMcpSettings: () => {},
+			},
+			skills: null,
+		});
+	const [live] = row(3, true);
+	expect(live?.testId).toBe("resources-trigger");
+	expect(live?.ariaLabel).toBe("Resources, 3 active");
+	expect(live?.detail).toBe("3");
+	expect(live?.data).toEqual({ "data-active-count": "3", "data-live": "true" });
+	expect(live?.iconClassName).toContain("animate-working");
+	const [unknown] = row(null, false);
+	expect(unknown?.ariaLabel).toBe("Resources, active count unavailable");
+	expect(unknown?.detail).toBe("—");
+	expect(unknown?.iconClassName).toBeUndefined();
+	const attention = row(2, false, 2);
+	expect(attention.map((item) => item.testId)).toEqual([
+		"resources-trigger",
+		"resources-mcp-attention",
+	]);
+	expect(attention[1]?.label).toBe("2 MCP servers need attention — open MCP settings");
+	expect(attention[1]?.attention).toBe(true);
 });

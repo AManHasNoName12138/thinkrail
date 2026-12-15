@@ -11,12 +11,18 @@ import {
 import type { VirtuosoHandle } from "react-virtuoso";
 import { type ChangesLayout, type ChangesTabReveal, useAppStore } from "../store";
 
-const SECTION_HEADER_HEIGHT = 32;
-const END_NOTE_HEIGHT = 48;
+const DEFAULT_SECTION_HEADER_HEIGHT = 28;
 const HANDOFF_MAX_FRAMES = 30;
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-type SettleTarget = { path: string; commentId?: string; focus?: boolean };
+type SettleTarget = { path: string; commentId?: string; focus?: boolean; focusPlaced?: boolean };
+
+function sectionHeaderHeight(scroller: Element): number {
+	const height = Number.parseFloat(
+		getComputedStyle(scroller).getPropertyValue("--panel-header-row-height"),
+	);
+	return Number.isFinite(height) && height > 0 ? height : DEFAULT_SECTION_HEADER_HEIGHT;
+}
 
 interface ReviewRevealInput {
 	workspaceId: string;
@@ -59,6 +65,7 @@ export function useReviewReveal({
 	const scrollerRef = useRef<HTMLElement | null>(null);
 	const [tailHeight, setTailHeight] = useState(0);
 	const tailObserver = useRef<ResizeObserver | null>(null);
+	const measureTail = useRef<(() => void) | null>(null);
 	const restoredStacked = useRef(false);
 	const [handoffPath, setHandoffPath] = useState<string | null>(null);
 	const settling = useRef<SettleTarget | null>(null);
@@ -78,12 +85,14 @@ export function useReviewReveal({
 			detachScroller.current = null;
 			tailObserver.current?.disconnect();
 			tailObserver.current = null;
+			measureTail.current = null;
 			const scroller = element instanceof HTMLElement ? element : null;
 			scrollerRef.current = scroller;
 			if (!scroller) return;
 			const measure = () => {
-				setTailHeight(Math.max(0, scroller.clientHeight - SECTION_HEADER_HEIGHT - END_NOTE_HEIGHT));
+				setTailHeight(Math.max(0, scroller.clientHeight - sectionHeaderHeight(scroller)));
 			};
+			measureTail.current = measure;
 			measure();
 			tailObserver.current = new ResizeObserver(measure);
 			tailObserver.current.observe(scroller);
@@ -104,6 +113,13 @@ export function useReviewReveal({
 			};
 		},
 		[releaseSettling],
+	);
+	useEffect(
+		() =>
+			useAppStore.subscribe((state, previous) => {
+				if (state.density !== previous.density) measureTail.current?.();
+			}),
+		[],
 	);
 	useEffect(
 		() => () => {
@@ -135,9 +151,17 @@ export function useReviewReveal({
 		);
 		if (!card) return false;
 		card.scrollIntoView({ block: "center" });
-		if (settling.current?.focus) {
-			settling.current = { ...settling.current, focus: false };
-			focusReviewCard(card);
+		const pending = settling.current;
+		if (pending?.focus) {
+			const active = document.activeElement;
+			const dropped =
+				active === null || active === document.body || active === scroller || !active.isConnected;
+			if (card.contains(active)) {
+				if (!pending.focusPlaced) settling.current = { ...pending, focusPlaced: true };
+			} else if (!pending.focusPlaced || dropped) {
+				settling.current = { ...pending, focusPlaced: true };
+				focusReviewCard(card);
+			}
 		}
 		return true;
 	}, []);
@@ -151,7 +175,7 @@ export function useReviewReveal({
 			}
 			const scroller = scrollerRef.current;
 			if (!scroller) return;
-			const edge = scroller.getBoundingClientRect().top + SECTION_HEADER_HEIGHT / 2;
+			const edge = scroller.getBoundingClientRect().top + sectionHeaderHeight(scroller) / 2;
 			let active: string | null = null;
 			for (const section of scroller.querySelectorAll<HTMLElement>(
 				'[data-testid="changes-section"]',

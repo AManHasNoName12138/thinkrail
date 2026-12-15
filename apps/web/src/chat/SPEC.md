@@ -128,9 +128,15 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   share the **"Context compacted"** title; only facts unavailable after reload disappear.
 - `markdown` — a non-empty assistant text block (react-markdown + remark-gfm + code highlighting). Safe
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
-  workspace-file callback; absolute paths are accepted only when they normalize inside the active worktree,
-  while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
-  new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
+  workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
+  `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
+  An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
+  stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
+  such as `src/report%3A10`.
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree;
+  a destination that is not an opened file keeps anchor behavior only when it can leave the app — a URL
+  scheme the sanitizer accepts or a protocol-relative URL (new tab), or a fragment — and otherwise renders
+  as text (below). Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
   recognized Windows drive-letter anchor paths, including Markdown's percent-encoded backslash form, until
   validation; drive-rooted containment compares case-insensitively while preserving the linked path's casing.
@@ -140,15 +146,21 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   in an agent-written path a backslash is a separator (architecture Decision 22). It reads the source from the
   parse's own file, because `BlockMarkdown` parses each block separately and positions are block-local. Repo
   Markdown in the file viewer keeps CommonMark semantics, matching GitHub's rendering.
-  Every other value delegates to react-markdown's default sanitizer, and a rejected Windows path
-  is re-sanitized before fallback anchor rendering. The generic `Markdown` primitive remains props-driven and
-  receives this behavior only as an `a` component override at the assistant-turn integration edge;
+  Every other value delegates to react-markdown's default sanitizer. A destination that sanitizer
+  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — and one it keeps but
+  that has no scheme — an outside relative path (`../x.md`, `..\x.md`), a POSIX absolute path outside the
+  worktree, or any file link when no opener is wired — render as non-navigating text, because such an
+  `href` resolves against the app's own origin and the host answers every unknown path with the app, so
+  the link would open ThinkRail itself (#1621). The generic `Markdown` primitive's `Anchor` applies the
+  same rule to every link it renders — subagent output, background and web results, plan and TODO
+  summaries — and the assistant fallback renders through it rather than a copy. The generic `Markdown` primitive remains props-driven and
+  receives the workspace-file opening only as an `a` component override at the assistant-turn integration edge;
   accepted workspace targets render as button controls without a raw browser `href`, so alternate native
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (fullscreen
-  pan-zoom, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
+  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded
+  inline pan-zoom, fullscreen, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
   Assistant text renders per top-level block (`BlockMarkdown`): `markdownBlocks` splits it with the `marked`
@@ -179,8 +191,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 - **Configurable transcript measure** — the host-synchronized `chatLineWidth` (40–240, default 80)
   is an approximate CSS `ch` text measure because chat retains its proportional reading font. `ChatView`,
   the store-aware integration boundary, applies it to one centered outer column shared by every transcript
-  row, the stream indicator, and sticky activity breadcrumbs; ordinary row gutters sit outside the measure,
-  and user bubbles retain their 85% maximum inside it. Composer/header/queue/history chrome remains
+  row and sticky activity breadcrumbs; ordinary row gutters sit outside the measure,
+  and user bubbles retain their 85% maximum inside it. Composer/header/history chrome remains
   pane-width. With `chatLineWidthBounded` (default `true`), the column is capped by the mounted chat pane;
   without it, the column keeps its configured measure and the transcript viewport scrolls horizontally from
   its left edge — but the right-aligned **user side** is additionally clamped to the pane width (a
@@ -232,7 +244,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   self-contained presentational primitive that copies through the shared `copyText()` (`@/lib`) — the
   one clipboard-write path with its degradation baked in — flipping to a local ~1.2s `Copy`→`Check` icon
   only when it reports success; it does **not** reach the store toast the way `panels/PlanPane` does,
-  keeping the message renderers props-driven.
+  keeping the message renderers props-driven. It also serves model-ID rows; optional mouse-down, click and
+  keyboard handlers let a nested copy action keep focus in the search field and stop the enclosing
+  command item from selecting, without replacing clipboard handling or success feedback.
   Skill-invocation and review-package cards keep their own disclosure UI and carry no copy affordance.
 - `tool` — a **primary** tool call: the collapsible `ToolCard` frame (collapsed unless registered
   `defaultExpanded`; errors auto-expand; a manual toggle wins), or a `"bare"` renderer that owns its
@@ -250,7 +264,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   - **`ChatImage` renders every chat image** (tool thumbnails, full screen, and the attachment dialog) and
     stays presentational. A small `ChatMediaContext` supplies `resolveUrl` (the transport's `hostUrl`) and a
     `retryEpoch`. `ChatView` provides it, and its epoch advances when that chat's reconnect transcript resync
-    lands. `SubagentTranscriptDialog` provides it too, and its epoch advances per poll.
+    lands. `SubagentTranscriptPane` provides it too, and its epoch advances per poll.
   - **The box is reserved.** The `<img>` carries the host-sniffed `width`/`height`. `ChatImage` owns its
     sizing through a `fit` (`thumbnail` caps at 240px, `screen` caps at 78vh). The height attribute stays
     definite while `w-auto` follows the aspect ratio, so the box exists before the bytes arrive and when
@@ -296,9 +310,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   the signal and the agent's reaction follows directly; the old always-open 240px log read as an
   unexplained box. Expanding shows the bounded excerpt (escaped plain text, wrapped, natural height, no
   inner scroll) or the report Markdown without pi-subagents' `Subagent "x" (id) status:` header. The open
-  action comes from `ChatActions.resultOpener`: `ChatView` opens the Resources inspector at that row while
-  the client holds it (the snapshot's window or a page loaded past it), a subagent it does not hold falls
-  back to the transcript dialog, and a command has no fallback (no action). A row whose
+  action comes from `ChatActions.resultOpener`: it opens that resource's **preview tab** (*Resource tabs*) —
+  a command only while the client holds it (the snapshot's window or a page loaded past it), a subagent
+  always (its transcript needs only ids); a command it does not hold has no action. A row whose
   details carry a `delivery` marker leads with whether the agent received it ("Agent received") or will
   react with the user's next message (`appended`). The rows never infer current resource authority.
   Never folded into activity groups.
@@ -373,8 +387,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   read as switching between Specs and Changes; closing is “never mind” and leaves the tool where the user
   last sent it.
 - **The host's turn receipt beats tool arguments.** `deriveRows` also takes **this chat's** recorded agent
-  runs (`store.turnsByWorkspace` filtered by `sessionId` in `ChatTranscript` — a workspace's other chats write
-  files too); `matchTurnReceipt` joins them to a round by the run's start time, from the
+  runs (`store.turnsByWorkspace` filtered by `sessionId` in `useDividerSources`, shared by `ChatTranscript`
+  and the composer's outcome flash — a workspace's other chats write files too); `matchTurnReceipt` joins them to a round by the run's start time, from the
   round's opener up to (excluding) the *next* opener. Both timestamps come from the host, and pi timestamps
   the user message before starting the run, so no clock-skew allowance belongs here: shifting the
   interval backwards steals receipts when prompts are less than a second apart. The canonical user echo
@@ -579,7 +593,8 @@ the **capability** registers with the pi session server-side (custom tool or pi 
 into it at app bootstrap (`main.tsx`), before any lazy view loads: the plan and review panes derive
 interaction state from the registry's `interactive` registrations, so the registry must be complete before
 the first transcript is read, not only once the chat view mounts. Built-in app renderers retain their local
-side-effect registrations (`tools/register`, loaded with `ChatView`).
+side-effect registrations (`tools/register`, loaded with `ChatView` and with `ResourceTab`, whichever entry
+chunk mounts first).
 Render contracts (`ToolRenderProps`, `ToolStatus`, registration metadata) and pure argument/result
 helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown` imports the named
 `MermaidView` from `@thinkrail/ext-visualize/web` for fenced mermaid; highlighted fences and `CodeBlock`
@@ -592,6 +607,10 @@ remain app-local. A registration is:
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,
 - a **`chrome`** — `"card"` (default, the `ToolCard` frame) or `"bare"` (owns its frame; for
   interactive/primary tools like `ask_user_question`),
+- for **built-in** registrations only, a **`frame`** (`BuiltInToolOptions`, read through `getToolFrame`) —
+  `"card"` (default, the bordered elevated box) or `"row"` (the same `ToolCard` without box: a header
+  line styled like an activity step and the expanded body indented behind a hairline; `Agent` uses it).
+  It is host-local so the extension contract does not grow for one presentation choice,
 - a **`width`** — `"column"` (default) or `"content"` (the frame may grow past the transcript column; see
   *Content-width blocks*), read through `getToolWidth`,
 - **`interactive`** (fill `ToolRenderProps.interaction`, below) and **`dock`** (with `interactive`: a call
@@ -730,7 +749,8 @@ anchored or docked. The tool card keeps the reader's fold. *Rejected:* auto-expa
 the arguments landed outside the prompt, and a call the transcript does not hold (an MCP `codemode`
 nested call) has no card at all. A collapsed Activity or thinking group shows just the awaiting step under
 its header (`AwaitingStep`) and folds back once answered; it never writes fold state, so the reader's
-manual collapse survives. Any other request (no anchor, or one the transcript does not hold) docks under the transcript, above the composer, outside the virtualized list so it is visible in
+manual collapse survives. Any other request (no anchor, or one the transcript does not hold) docks between the transcript and the composer (above the composer in oldest first, under the header's
+composer in newest first), outside the virtualized list so it is visible in
 both message orders. *Rejected:* keeping the modal for non-MCP extensions — every dialog had the same
 "strange popup" problem, and an anchored prompt shows exactly what is being approved.
 
@@ -747,27 +767,25 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `ChatTranscript`). The shell still reads `turns`/`toolResponses`/`toolResults`, but only through
   shallow-compared derived selectors (recent prompts, plan glance) that stay stable across streamed deltas,
   so it does not re-render on them.
-- **Interaction dock** — the live form of a docked interactive call renders above the composer stack, not
+- **Interaction dock** — the live form of a docked interactive call renders between the transcript and the
+  composer stack (above it in oldest first, mirrored under the header in newest first), not
   in the transcript. The docked call is the session's latest pending interaction (`latestPendingInteraction`)
   whose tool registered `dock`, whose arguments are complete and that the host awaits (`dockedInteraction`:
   `awaitingToolCallId` unknown or naming it — the `accepting` rule). `ChatTranscript` derives it from the
   states it already computes, publishes `dockedToolCallId` in `InteractionStatesContext`, and **portals** the
   call's renderer (`placement: "dock"`, keyed by call, inside its own providers and `ResourceScopeProvider`)
   into an always-present, empty-when-idle `chat-dock` slot that `ChatView` places between the transcript
-  region and the widgets / QueueStrip / Resources strip / composer. Outside the transcript region the Resources
-  inspector (`absolute inset-0` over that region) cannot cover it; inside `ChatView`'s size container its
+  region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
   100%. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
-  reading position while detached, so opening, collapsing and closing the dock need no scroll code. It
-  also reports the docked call's id to `ChatView`, which folds the Resources dock meanwhile (Chat
-  Resources, below).
+  reading position while detached, so opening, collapsing and closing the dock need no scroll code.
   *Rejected:* a self-subscribing dock component in `ChatView` sharing the plan page's
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
   to reconcile with the transcript's. An unanchored extension prompt keeps its own dock inside the
   transcript region, above this one.
-- **Composer suggestions** — a row of one-click next messages directly above the composer (below the
-  dock, QueueStrip, Resources strip and notices), rendered by `ChatView` for top-level chats only.
+- **Composer suggestions** — a row of one-click next messages directly beside the composer (between it
+  and the dock and notices; below the header in newest-first), rendered by `ChatView` for top-level chats only.
   Subagent transcripts never mount `ChatView`. `deriveComposerSuggestions` (`composerSuggestions.ts`)
   reads them from the transcript alone, so nothing new is stored. Chips show only when all of these hold:
   - the session is idle with nothing queued;
@@ -864,14 +882,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `provider/id` with the level word but no bars (there is no model scale to place it on); the raw
   reference is also its tooltip. The picker's `thinking-selector` test id stays its own. A run
   without `thinkingLevel` shows the model alone; one without `model`, nothing.
-- **Subagent transcript view** (`SubagentTranscriptDialog.tsx` — an integration file, like
-  `SkillsDialog`): `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
+- **Subagent transcript view** (`SubagentTranscriptPane.tsx` — an integration file):
+  `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
   same primitives (`messagesToRuntime` → `deriveRows` → `ChatTurnView`), fetched via
-  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`; the
-  dialog of the same file wraps the pane as an overlay for the subagent cards'
-  `ChatActions.openSubagentTranscript`, and the Resources inspector embeds the pane as its subagent
-  detail. Both render under a `null` `ChatActions` provider so nothing inside can talk back (and a
-  nested transcript link cannot exist). Liveness comes from the
+  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`. It is the
+  body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
+  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It renders under a `null` `ChatActions` provider so nothing inside can
+  talk back (and a nested transcript link cannot exist). *Superseded (2026-12, user-settled):* the
+  `SubagentTranscriptDialog` modal over the whole workbench — one way to read a transcript, and a tab can
+  sit in a split beside the chat. Liveness comes from the
   **host** with each response: `subagent.getTranscript` carries the run's current registry `status`
   (absent once the host no longer knows the run — restart, dispose). The mounted pane keeps exactly one
   read in flight, scheduling the next ~2.5s poll only after a response while status is queued/running —
@@ -984,8 +1003,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `TranscriptItem` as `data-flash` + a `bg-primary-subtle` transition, cleared after 1600ms) — that call's
   item, else the row — draws the eye only after the row mounts, and the same "found" result focuses the row
   (with `preventScroll`, in whichever transcript mounted for the jump), so the keyboard lands where the
-  reader looks — except for a request with `focus: false` (a chat pane's *Show in chat*, which reveals in
-  place while the reader works in the pane), which leaves focus where it is.
+  reader looks.
   A landing that stands in for the target — the request is `approximate` (the host anchored the nearest
   shown ancestor), the named tool call is not in the rows, or a text-less assistant message stands on its
   first tool call — also toasts "showing the nearest message" (`chat.transcript.locatedNearest`) once the
@@ -1016,7 +1034,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   breaks, and physical fenced-code lines without splitting one canonical Markdown block. The estimates mirror the
   rendered row chrome (row and bubble padding, paragraph gaps, the prose line height, the height floor) and move with it: a density
   pass once left them stale, which flipped Virtuoso’s measurement corrections from growth to shrink and stranded
-  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). Bounded pixel and
+  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). The user's Density setting moves only the
+  activity chrome ([[web-spacing]]), so activity rows and card-chrome tools (a ToolCard header, interactive or
+  not; a `bare` tool such as `present_files` has none and keeps its estimate) are estimated from the live
+  `--activity-row-height` (`readActivityRowHeight`, read when `density` changes, which also clears the estimate
+  cache, like a message-order switch); prose, bubbles and row padding stay fixed at every stop. Bounded pixel and
   item overscan lets nearby outliers replace estimates before coarse input exhausts a false range. Native
   wheel physics remain untouched. `chat-history.spec.ts` pins the default latest edge and tall-history
   geometry; `chat-order.spec.ts` pins both projections.
@@ -1054,10 +1076,35 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   gesture and its scroll would otherwise swallow it). An interrupted return remains logically moving while
   awaiting a wheel or navigation-key default action; an explicit pointer hold is stationary. If no movement
   follows, alignment resumes after the bounded input-intent window rather than on the next frame, because an
-  embedded webview may apply default wheel scrolling after that frame. Movement into history detaches once;
+  embedded webview may apply default wheel scrolling after that frame. A further native input inside that
+  window extends the pause, and the paused motion and its deferred settlement or rows carry over to the
+  last input. It never first resolves the earlier input. Resolving re-applied the deferred pin inside the
+  new input's own handler: one catch-up write of everything that streamed during the pause (246–492 px
+  measured). Chromium painted it as a jump toward the latest edge under the reader's notch. WebKit's
+  async scrolling let the write win over the notch, so the reader stayed following and every notch in
+  the window was eaten (6 of 12 replays with a fast stream). A takeover drops a pending pause rather
+  than applying it. Known limit: in WebKit a pin write committed just before the very first wheel event
+  can still swallow that one event. The pause it starts then lets the next event through. Movement into
+  history detaches once;
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
+  Wheel and key events inside a frame reach only the frame's document, so a scroll the browser chains out of
+  it carries no intent of its own; a visualize HTML mockup is one such frame. While a following reader
+  watched a stream, the on-screen guard restored that scroll and the pin kept writing, so the chat jumped
+  back on every notch and could not be scrolled up from over the frame. Two sources now give such input
+  provenance:
+  - A frame that runs scripts reports its trusted wheel and scroll-key input through its own bridge
+    (`FRAME_INPUT_EVENT`, [[module-resource-renderers]]). The transcript treats that report like a wheel
+    over itself.
+  - A frame that cannot run scripts (`iframe[sandbox]` without `allow-scripts`) counts when the pointer is
+    over it or it has focus. Then any transcript scroll no script made is reader movement, unless it lands
+    exactly on the latest edge (a clamp). The desktop window always shows mockups static, so there
+    this is the path that applies.
+
+  A scripted frame's hover or focus is never provenance: its own `focus()` scrolls the transcript, and
+  counting that detached a following reader with no input (review of #1600). A script-capable frame without
+  a bridge (none among the app's own frames) keeps the old behavior.
   Pointer provenance survives release long enough for native scrollbar-track animation, keyboard provenance
   covers focus-induced scrolling from interactive transcript controls, and both expire on scroll-end or a
   bounded timeout so later geometry cannot inherit them. Movement that script makes through the scroller's
@@ -1075,10 +1122,23 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   first wheel notch up turned a 1 px correction into `scrollBy(298)`, the browser clamped it to the latest
   edge, and the notch was lost. The 80-column default (#732) produced that geometry. Resetting the jump on
   every height-preserving scroll state was rejected: one usually lands between a jump and its shrink, and
-  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (the
-  same code is on its `master`). Bun skips a patch for a mismatched version silently, so "scrolling up
-  through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts` is the guard.
-  Removal gate: a Virtuoso release that consumes the jump once. A return gesture rearms
+  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (4.18.23
+  consumes the jump once, #1572). The same patch makes the compensation amount the displacement of the
+  first item that starts inside the viewport (else the item covering its top), in Virtuoso's list
+  coordinates, instead of the change in total list height. Upstream treats every height change while
+  `scrollDirection` is `up` as growth above the viewport, so each line of a streaming row, which grows at
+  its bottom, answered a reader scrolling up with `scrollBy(+line)`. In long transcripts (row 0
+  virtualized away) this undid 1.0–1.4k of 1.2k px of upward wheel in Chromium and WebKit, and reading
+  felt like the chat jumping up and down. Rejected: an anchor at or below the viewport top regardless of
+  visibility, because a tool step appended inside the working row (not always the last row) was then
+  compensated as if above (27 px). Also rejected: correcting Virtuoso's `scrollBy` in the hook, which
+  cannot see the painted position between a React commit and `ResizeObserver` delivery, so it cannot
+  tell a real compensation from a spurious one. Bun skips a patch for a mismatched version silently, so
+  "scrolling up through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts`
+  and "a reader scrolling up through a streaming answer is never pushed back toward the latest edge" in
+  `e2e/chat-scroll-pin.spec.ts` are the guards. Removal gate: a Virtuoso release that consumes the jump
+  once and whose upward compensation ignores growth at or below the viewport (upstream `main` still uses
+  the total-height delta). A return gesture rearms
   once only when it reaches the physical latest edge within the shared 1px geometry tolerance; directions
   invert with order, and touch/trackpad intent survives through momentum. No 50px near-edge threshold and no
   geometry change alone may rearm. Expanding or collapsing an Activity, Thinking, tool, or message
@@ -1103,7 +1163,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   frame at the viewport bottom, and so does the pin line here: it is fixed, not a setting. The trade-off is
   that the line being read moves with the stream; a reader who
   wants it still scrolls away and detaches. The pin publishes no state: following, moving, and runway change
-  only on real transitions, so the pin itself adds no React commits. It never moves backward. Synthetic room
+  only on real transitions, so the pin itself adds no React commits. It never moves backward. Measuring inside
+  delivery has a benign cost: Virtuoso re-attaches its item-list observer on every list render, so a resize
+  answered in delivery leaves a same-depth notification for the next frame and the browser fires its
+  ResizeObserver loop notice on most streaming frames, which client error reporting drops
+  ([[submodule-web-transport]], #1668). The transcript's work-status row used to re-render Virtuoso's
+  header and viewport on every delta, and their shallower notifications let the browser deliver within the
+  frame; moving the row to the island exposed the notice. Synthetic room
   is **derived, never accumulated**: while pinned it is exactly the part of the pin destination beyond the
   natural scroll range; before the edge reaches the line it is the reader-preserving remainder, recomputed
   before paint on every content change, so growth consumes it one-for-one while neither the visible content
@@ -1185,13 +1251,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   virtual measurements retarget that same bounded return rather than creating a hard-pin loop. If reader input
   intersects settlement, either idle reattach path carries the partial room-to-zero leg forward instead of
   leaking hidden runway. A rejected immediate prompt likewise cancels its locally armed turn state.
-- **Stable work-status geometry** — one fixed-size slot always occupies the logical latest transcript edge:
-  after rows in oldest-first and before rows in newest-first. While work is active it always contains one
-  polite live phase — **Working…**, **Thinking…**, **Running `<tool>`…**, **Writing…**, or
-  **Compacting context…**; retry/provider gaps fall back to Working rather than unmounting it. Idle keeps an
-  inaccessible, visually empty slot with identical geometry. The visible phase is single-line and clipped
-  within the slot on narrow panes while its complete live-region text remains accessible. Starting, changing,
-  or ending a phase therefore moves neither transcript alignment nor composer.
+- **Stable work-status geometry** — the transcript carries no work-status row: the live phase lives on the
+  composer (*Idle island*), whose island keeps one height idle and working. Starting, changing, or ending
+  a phase therefore moves neither transcript alignment nor composer. *Superseded (2026-12):* a fixed 40px
+  slot at the logical latest edge, empty while idle, cost that room permanently and duplicated the island.
 - **Tool attention preserves alignment provenance** — an automatic attention reveal (an anchored extension
   prompt on arrival) leaves following or detached exactly as it found it and cannot expose the button. A
   reader who was already detached keeps the affordance because of that prior action. A docked interactive
@@ -1203,7 +1266,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   tall target's useful leading edge visible.
 - **One cancellable, retargetable motion owner** — renderers and projections never scroll themselves.
   New-turn placement, contextual-button returns, settlement, and explicit reveals share one
-  non-overlapping channel whose destination can retarget as Virtuoso measurements, status geometry, or
+  non-overlapping channel whose destination can retarget as Virtuoso measurements or
   runway changes land; the streaming pin writes only while that channel is idle. Corrections continue the
   current motion instead of launching overlapping eases or alternating hard writes. The first real reader
   movement cancels it synchronously and native physics win.
@@ -1240,7 +1303,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   repository. Rows: waiting for your review first, then the rest; the active row (and Show more) scrolls into view as
   the keys move it. The filter row (scope Waiting for me
   / Mine / All open, Drafts, Author) is a toolbar: Tab from the prompt enters it,
-  ←/→ move, Tab or Escape returns. The Author list holds everyone with an open pull request
+  ←/→ and Home/End move (`@thinkrail/ui/toolbar`'s `handleToolbarKeyDown`; it keeps no roving Tab stop of
+  its own, because Tab and Escape leave the whole menu), Tab or Escape returns. The Author list holds everyone with an open pull request
   (`pr.authors`, 100 pull requests a page, most recently active first), not only the loaded rows' authors: it
   opens on a name search ranked like the slash menu, ↑/↓ walk the search and the names, scrolling to its
   end loads the next page, and it keeps loading while a search shows fewer than 30 names; the loaded authors start over each time the
@@ -1304,7 +1368,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   store deletion fold; success closes the overlay, failure toasts; `session.deleted` also drives that fold
   in every connected client), and a
   **zoomed-stage preview pane** + **scope picker** — see the next bullet),
-  **`ModelEffortPicker`** (the one **model · effort pill**, also mounted by `NewWorkspaceDialog` in
+  **`ModelEffortPicker`** (the one **model · effort pill** — or, as `variant="bubble"`, the composer's
+  ring-and-glyph bubble trigger over the same popover —, also mounted by `NewWorkspaceDialog` in
   pre-session mode and by Settings › Models for its Chat model and Review model pairs — the Settings
   props are below). Decision: a chat's model and effort
   are **one fact with two parts**, shown by one borderless trigger (`[vendor glyph] name ▂▄▆ level
@@ -1335,10 +1400,23 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `model.clampThinking` and applies the answer — the reconcile `NewWorkspaceDialog` already runs for its
   pair, and the same clamp pi applies at request time — so the pill and slider show the level pi will
   actually use rather than a stop the rail does not have.
-  Rows are **two lines**: the name, then `provider · [kind glyph] what it draws on · price · context`. The list reads **Default
+  Rows are **two lines**: the name, then `provider · [kind glyph] what it draws on · price · context`.
+  The row tooltip exposes the complete friendly name, provider-qualified ID and connection detail, and the
+  row's copy action — named with the full ID, so the row's accessible name carries it once — writes the
+  exact canonical `model.id`, including path prefixes, without selecting the model, closing the picker or
+  taking focus from the search field. On a coarse pointer the copy action shows only on the highlighted
+  row, so an invisible target never sits at every row's edge. Search continues to match both name and full ID. The list reads **Default
   row** (pre-session callers only, `defaultOption`: what the host would pick, checked while the caller
   follows it) → **Pinned** → **Recent** (the host's list minus pinned models) → provider groups, folded behind one
-  "All models" row while a shortlist exists and expanded by search. Each provider group is collapsible: its
+  "All models" row while a shortlist exists and expanded by search. Opening without a query highlights
+  and scrolls to the current model in Pinned, Recent, or its provider group. While a shortlist exists, a
+  current model that is neither pinned nor recent leads the Recent group for display only — the host's
+  recents are unchanged — so the shortlist stays folded and Enter never switches to another model. Following the host default instead highlights the Default row.
+  This is cmdk's initial value, not controlled highlight state: subsequent keyboard navigation, search
+  and catalog refreshes stay owned by cmdk, and reopening resolves the current selection again.
+  When popover fitting changes the list's dimensions after its initial scroll, the list reveals cmdk's
+  highlighted row again by adjusting only its own scroll position, without moving the surrounding dialog.
+  Each provider group is collapsible: its
   header is itself a cmdk row (`model-group-toggle`, `aria-expanded`, Enter toggles) carrying the match
   count, and a picker opens with every group collapsed except the current model's (none when that model
   is pinned); a search opens every matching group, each still collapsible for that search. The header
@@ -1387,19 +1465,26 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and `LEVEL_HINT` is a partial record of qualitative copy a level may simply lack. Rows follow the
   **live catalog** — `ChatView` resolves the session's model through `store`'s `selectCatalogModel`
   before passing it down, so a `model.refresh` that changes what a model supports changes the offered
-  levels with it), `SessionStatsBar`, `ChatHeader` (the fixed, single-line **panel-header row** —
-  `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared structural geometry with
-  workbench Group Headers and the Changes toolbar, not a value pinned here; it never scrolls,
-  and constrained widths clip/truncate TODO + status/usage text while preserving the trailing Skills
-  action. After the usage figures, before Resources, it renders `links` — a compact "<label> ↗" link per chat
+  levels with it), `SessionStatsBar` (the pi-style usage formatters), `ChatHeader` (the **Chat header**: a fixed
+  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, 28px at the default density), the shared
+  structural geometry with workbench Group Headers and the Changes toolbar, not a value pinned here; it never
+  scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
+  opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
+  island so the header has room for it. The menu lists the full usage line (cost, ↑ ↓ R W), the context
+  window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, which
+  reveals the Resources tool; MCP attention; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
+  attention dot (`headerNeedsAttention`: MCP attention, stale skills, or a link with a badge) and
+  `data-resources-active` (the Resources count, for tests and assistive state). Below the `@md` chat width
+  the cost/context figures leave the row; the menu's usage line keeps them. `links` are one row per chat
   action the shell offers (an extension panel opened for this chat, in a tab): `ChatView` receives
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
-  the extension registry. An action marked `pane` (it opens beside the chat) renders as a toggle instead
-  (`chatHeaderLinks`: a ghost `Button` with the action's icon and `aria-pressed`), pressed while this
-  chat's pane shows it; pressing it then closes the pane (*Chat pane* below). Its **Skills** button is the presentational **`SkillsButton`**
-  primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
-  `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
+  the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
+  `components` `CountBadge` footnote after the label: the row's accessible name reads "<label> · <badge
+  label>" ("Insights · 3 findings to look at", `badgedName`). *Superseded (2026-12):* header links, the
+  Resources button and the Skills pill side by side in the row. Every action opens a tab; nothing shows beside the chat inside its tab (user
+  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its Skills row opens the Skills
+  manager; the presentational **`SkillsButton`** pill remains `NewWorkspaceDialog`'s trigger), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead
   (above the All-plugins master, which governs only the plugin groups), then Personal / **a group per
   installed Claude plugin** / the repo's Project skills last — each with its admission verdict,
@@ -1416,7 +1501,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   latter reused by `panels` pre-session). Group state reads through the contracts' `isSkillGroupEnabled`
   with `store.otherAgentSkills`, so the switches match the host gate; while that host default is off and a
   Personal or plugin group stays off, a `skills-other-agents-off` note points to the per-project switch and
-  Settings → Extensions & skills. A `skills-size` line shows the loaded skills' count and an estimated listing
+  Settings → Skills. A `skills-size` line shows the loaded skills' count and an estimated listing
   size (`skillCatalogSize`: name + description + path + per-entry markup at ~4 chars/token, an estimate
   rather than pi's figure; a `manualOnly` skill counts as on but costs nothing, since pi never lists it).
   Up to the host listing budget's floor (`SKILL_LISTING_MIN_TOKENS`) it is the per-request cost; past it,
@@ -1488,12 +1573,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `usage` entries after each response of a running subagent and at its run's end, so the toolbar moves
   while a subagent works instead of jumping when it finishes. The mounted chat refreshes on mount/reconnect, after each finalized message, compaction,
   settlement, and appended spend- or context-bearing entry (`usage` from subagent runs or cache warming,
-  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change. A reconnect read may race a restarted host before
+  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change (`ChatView` calls the store's
+  `invalidateSessionStats`, so every reader of the tick — the header and the Context tool — re-reads on it). A reconnect read may race a restarted host before
   transcript sync has reattached the persisted session, so that sync edge retriggers the read. Consecutive
   Pi events batched into one store commit
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount
   is ignored. Text deltas do not trigger reads because Pi itself cannot finalize new usage until the message
   boundary; transient read failure keeps the last good snapshot rather than replacing it with guessed state.
+  The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
+  layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
+  prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -1504,9 +1593,137 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   send options join the footer. `ChatView` passes the server-synced
   `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
   caps the **editor shell** (textarea + footer) at 50% of the mounted chat panel, never the browser viewport;
-  overflow then scrolls inside the textarea. Attachment chips, completion menus, slot hints, and QueueStrip
-  keep their existing separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
+  overflow then scrolls inside the textarea. Attachment chips, completion menus and slot hints keep their
+  separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
+- **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
+  of four variants) — an idle message box shrinks to a centered one-line box so the transcript keeps the room.
+  It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
+  (user-settled 2026-12, round 5: the island should read as the old box; *Superseded:* a pill).
+  - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
+    no outside surface holds it open (`holdOpen`: the history overlay; also the footer model picker that
+    `/model …` opens imperatively, until it closes, so the picker stays anchored to a visible trigger — review
+    finding, 2026-12), and the field is **unfocused —
+    even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
+    errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
+    focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
+    watched the agent work. So the box **expands only when there is something in it** (user-settled
+    2026-12, round 5): a press on the island, `Mod+L` and Tab focus the field without expanding it; the
+    first typed character, a paste or an attachment expands it by the rule itself, and a field already
+    holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
+    set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
+    look, and Tab now moves on as in any field.
+  - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
+    field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
+    `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
+    model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
+    name is a stable localized *Message* label, never the placeholder, which the island clears while it shows
+    its status (review finding, 2026-12: the focused island read as an unnamed textbox). Attachment and error chips stay above
+    the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
+    (`nowrap`) with the island's padding so it never overflows the island. *Rejected:* a separate pill
+    component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
+    fieldset through React focus events; the blur is deferred one task so focus moving into the
+    composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
+    and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so a
+    click never expands the box under the pointer (the frame then focuses the field); a press on the field's
+    own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
+  - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
+    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
+    ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
+    scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
+    popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
+    even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
+    is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
+    island keeps Stop and Send.
+  - **Content**: field (placeholder or the draft's first line) ·
+    the `focus.composer` keycaps while unfocused, **Attach** and **History** while focused (user-settled
+    2026-12 from a review finding: with expand-on-content an empty island otherwise hid the file picker from
+    touch and Tab; History hides under a 320px chat) · Stop while streaming · a square-cornered Send, with
+    its **send options** chevron while streaming and focused (its modes stay disabled until there is a
+    draft, but they and their keys stay discoverable). While the host awaits an answer, a focused island
+    drops the live status so the placeholder can warn that a message replaces the question (review
+    findings, 2026-12). *Rejected:* hiding
+    the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
+    field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
+    the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
+    360px pill squeezed the live step (user, 2026-12).
+    When sharing the row would leave the island under 160px, the bubbles take a row of their own
+    (`islandNeedsOwnRow`, re-measured on resize; the same fallback as the expanded footer): above the
+    island at the bottom edge, under it in the header, whose first row then grows. Under a 320px chat the
+    `focus.composer` keycaps hide as well, so Stop and Send always stay inside the island (review
+    finding, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped Stop).
+  - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the
+    island shows `LiveActivity` — the `RunningIcon` brand mark, phase label, `(elapsed)` — in place of
+    the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +
+    time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
+    `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
+    phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
+    model · effort — those the run's latest response reports (`liveRunModel`), the current selection only
+    before its first response, so switching models mid-response never relabels it — the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
+    boundary, so a TODO nudge after a settled round starts at zero) and context %.
+  - **Outcome flash**: on a new `settlementTick` the idle island shows the `turnDivider` outcome computed from
+    the store's `settledRun` snapshot — the turns as settled, ending at the closer that settle inserted (a
+    resource completion appended after it is not the round), immune to a later transcript sync reshaping the
+    live turns; receipts are still read live, so a late one fills in the file count. A run with no visible
+    opener (a TODO nudge after an idle chat) is timed on the browser clock alone (settle − start), counts only
+    its own turns, and matches receipts and artifacts after the last earlier reply's host timestamp (however
+    many appended completions sit between), or none when there is no such reply (review findings, 2026-12)
+    (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`
+    and the divider's own inputs (`useDividerSources`). The file count is the receipt-backed one and is
+    left out until the host's turn receipt arrives (a zero-change run records none): counting
+    `write`/`edit` arguments made the flash disagree with the divider about shell-written files.
+  - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
+    MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
+    `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
+    **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
+    sign-in, failed, awaits approval or has an invalid configuration (`mcpNeedsAction`, the one predicate
+    the card's MCP column, its `+N unused` count and the roster's attention-first order share). Every resource bubble opens the **one Resources card**
+    (*Chat Resources*) and highlights the column it stands for; clicking the bubble of the highlighted
+    column again closes a floating card. ✓N reveals the **Resources tool** (`requestToolView`), where
+    finished work lives, and is no card opener (*Superseded (2026-12, user-settled):* opening the card on
+    the newest finish's kind with its `+N done` expanded — the card now shows only current work). The
+    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
+    the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
+    too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
+    `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
+    it. `Composer` renders `background(placement)` beside the
+    island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
+    focus propagation, so a card never counts as using the field. In the footer the bubbles sit just
+    before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
+    the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
+    and only when even that does not fit do the bubbles take a row of their own above the footer
+    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box.
+    `composerGeometry.ts` is the one source of the composer's fixed sizes — the footer line, the compact
+    picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
+    collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
+    math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
+    resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
+    reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
+    *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
+    the host removes a queued message by draining and re-queueing the lane, and the transient empty
+    `queue_update` would otherwise unmount the bubble under the card. Held rows show with Edit and
+    Remove disabled (`data-held`): the request is position-addressed, so a second click on a held row
+    could remove the re-queued neighbour. When the hold expires the card closes, so a message queued
+    later (another window) never mounts it open. Deferred: a persistent red bubble for failures and a log tail
+    in the command card.
+  - **Setting off** only disables collapsing: status and bubbles stay in the full box's footer.
+  - **Newest first: the island in the header** (user-settled 2026-12, mockup *B+*). In the newest-first
+    order the composer sits at the latest edge too: `ChatView` passes it (with `HistoryOverlay`) to
+    `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
+    row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
+    between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
+    the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
+    stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
+    header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
+    there: the floating Resources card (anchored under the header unless the *Background work card* setting
+    keeps it at the bottom, *Chat Resources*), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
+    (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome
+    is mirrored under the header — the docked Resources card (same exception), chips, repeat hint, notices, widgets, then
+    the interaction dock, then the transcript — so the order reads outward from the latest message in both orders; spacing and the
+    widgets' border side flip with it. Inside the open box the order stays text-then-footer (user). The
+    header root is `z-10` so downward menus paint over the transcript. *Rejected:* a separate header pill
+    driving a composer below it (conditional twins), and an absolutely positioned overlay on the header
+    (it needs the right cluster's width).
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
   - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
@@ -1540,11 +1757,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `silenceNotice`, toast on failure) turns off pi's own setting. The `signIn` variant is
   informational, for the Connect dialog ([[submodule-web-panels]]). When the host warns, and how often,
   is [[submodule-server-agent]]'s Billing warnings.
-- **Queued messages: the pending strip** (`QueueStrip.tsx`, props-driven: `queue` + `onEdit`/`onRemove`)
+- **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `held` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
-  `appendUserMessage` for `steer`/`followUp`, and the queued texts render between transcript and
-  composer as dim rows — one truncated `Steering:`/`Follow-up:` line per message (`queue-strip` /
+  `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
+  bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
   `queue-item` testids, `data-kind` + `data-index`; full text + delivery meaning in the row `title`),
   sourced from the runtime's `queue`. **Each row carries its own edit and remove actions**
   (`queue-item-edit` / `queue-item-remove`) — both call `session.removeQueued { kind, index }` (rows
@@ -1557,7 +1774,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   reattaches every image. Stop therefore cannot let a queued continuation run or silently discard an
   attachment. A **rejected** streaming send likewise restores its text to the draft alongside the
   `appendErrorTurn`. The ordinary `queue_update` projection still carries only displayable text plus a
-  conservative `hasImages` aggregate — no image bytes — so a queued image shows no chip in the strip; the
+  conservative `hasImages` aggregate — no image bytes — so a queued image shows no chip in the card; the
   canonical transcript turn later renders its image blocks with hydrated fallback labels. E2e:
   `queue.live.spec.ts` (@agent).
 - **Streaming send modes: split send + interrupt** (`Composer`) — steer/queue semantics are pi's loop
@@ -1733,7 +1950,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   persistence, and lifecycle. The request snapshots
   existing compaction-turn ids, and a rejected clear/compact asks the store to append a failed compaction row
   only when no new lifecycle turn appeared, so Pi's emitted failure and a pre-lifecycle wire failure share one
-  surface without duplicating. Existing live/hydrated compaction rendering is unchanged. When a
+  surface without duplicating. That request and failure path is `compaction.ts`'s `compactChat` (the queue
+  drain is its `prepare` step), shared with the Context tool's *Compact now*, which offers it only while the
+  chat is idle and so has no queue to drain. Existing live/hydrated compaction rendering is unchanged. When a
   `template.list` response comes back **empty**,
   `SlashCommandMenu` renders a `footer` nudge (`data-testid="slash-templates-empty"`) that
   deep-links to Settings → Prompt templates via `ChatView`'s `onManageTemplates` — the discoverability half of
@@ -2037,7 +2256,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   existing note) is the side-effect-only hook `useAutoPlanSummary(workspaceId, sessionId)`, mounted by
   `shell/WorkspaceWorkbench` through one `PlanSummaryAutoDraft` anchor per unique sessionId of any open
   session-backed tab (chat, the live Plan page, the markdown plan `doc` export) via
-  `editorSessionId(tab)`, so it fires regardless of which tab is selected or which plan surface is
+  `editorSessionId(tab)` — never a resource tab, whose session id only ties it to its chat for pruning, so
+  inspecting a resource never triggers model work (review finding, 2026-12) — so it fires regardless of which tab is selected or which plan surface is
   open. Plan writes signal other mounted `useChatTodos` instances for the same chat to refetch.
   Frontend-local workspace view state
   persists the Plan page as a registered `todo-plan` reference (resolver kind + session identity,
@@ -2059,8 +2279,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the explicit exception owned by [[submodule-web-store]]): `ChatTranscript`
   acknowledges the exact unread completion while the window has focus and is visible, the chat is
   attended (`selectChatAttended`: selected in the last-focused center group of the active workspace, no
-  history overlay open or requested for it), neither the Resources inspector nor an open modal dialog covers the transcript
-  (`useModalLayerOpen` from `@thinkrail/ui/dialog`, which marks every modal overlay), and the
+  history overlay open or requested for it), no open modal dialog covers the transcript
+  (`useModalLayerOpen` from `@thinkrail/ui/dialog`, which marks every modal overlay), the floating
+  Resources card does not cover the latest edge (`resourcesCardCoversLatest`: it opens from that edge;
+  the docked card takes layout space and the Resources tool sits beside the chat, so neither holds it), and the
   transcript follows the latest edge (`followState`), once that exact result row has
   rendered (`selectReadyCompletionAck`). A result landing while the user follows never stays lit; one that
   lands while they read history, sit in another group, or are away clears when they return to the latest
@@ -2078,59 +2300,173 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   glance-based prompt/follow-up plus hydration fallback only for older hosts; the compatibility path skips
   an awaiting question rather than waking the agent past its blocker.
 
-## Chat pane
+## Repeat hint
 
-A chat may show a pane beside it, inside its own center tab: the shell's extension panels opened for
-this chat ([[submodule-web-shell]] § Extension panels). `ChatView` takes it as an optional `pane` prop
-(`ChatPaneSlot`: the chat action's id, a label, the body element, the width and the resize and close
-callbacks) and renders through the props-only `ChatPaneSplit`: the whole chat (header, transcript,
-composer) on the left, the pane on the right, split by `@thinkrail/ui/resizable`'s keyboard-accessible
-handle (`chat-pane-resize`, arrow keys resize). The split's group and the chat's panel are always
-rendered, and only the handle and the pane come and go, so opening or closing a pane never remounts the
-transcript or the composer. Width is a percentage of the tab, stored per chat by the shell — half the
-tab by default, the chat at least 30 % and the pane at least 25 % — and reported once per resize
-gesture (at the drag's end; a keyboard step reports at once), so a drag does not re-render the chat.
-Each chat keeps its own pane and width; switching chats shows that chat's. The pane draws no chrome:
-the panel inside renders its own title, *Open as tab* and close controls. *Rejected:* a second center
-group (two tab strips, a stale analysis after a chat switch, a group left behind) and a new center tab.
+A non-blocking strip beside the composer on the transcript side (above it; under it in newest first;
+`RepeatHint.tsx`, props only) offering to save a prompt the user
+keeps sending — the host decides what repeats ([[submodule-server-history]]); off unless
+`AppConfig.repeatHints` is on and the host is at `REPEAT_HINT_PROTOCOL_VERSION`. **Never a gate:** nothing in
+it delays or blocks a send, and a first-ever prompt cannot match (the rule needs other sessions).
+- **When** (`useRepeatHint`): ½ s after the draft stops changing, a draft that passes the local precheck
+  (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
+  removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
+  counts; an answer flagged `indexing` (the history index was still building) is retried every second,
+  up to 20 times, for the same draft — and for a sent text, until a later send, a location change,
+  disabling or unmount makes it obsolete. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
+  checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
+  before the draft effect: the composer clears the draft in the same render as the send, and is keyed
+  on the send alone (`useEffectEvent`), so a settings or location change never re-checks an old send.
+  Turning `repeatHints` off hides and drops any hint at once, a sent one included.
+- **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
+  is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
+  for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side
+  (`never`); `shown` is reported once per chat and text. Reports carry only the action and the opaque
+  fingerprint.
+- **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
+  the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
+  This project, description, instructions; `skill.create`, never overwrites — `SKILL_EXISTS` asks for
+  another name), the shared
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`; an `initial` save sends
+  `create`, so the host refuses an existing template with `TEMPLATE_EXISTS` instead of overwriting it —
+  the generated name could collide), `RuleEditorDialog`
+  (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
+  targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
+  resources; on `reloaded` `ChatView` refetches `session.getCommands`.
+- **After saving** before the send, the draft becomes the command with the draft's variable parts as its
+  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when the command runs
+  the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
+  session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
+  when the draft is still the one the editor opened on and was not sent: a save answering after the user
+  moved on never replaces a newer draft. The editor opening snapshots the text the match was computed
+  for (`matchText`, not the live draft, so an edit the re-check has not answered yet keeps the draft), the location (with
+  New Workspace's selected base ref), the send count and the variables into state, and each save's
+  callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
+  save answering after its dialog was reopened neither closes nor edits the newer opening
+  (`useOpenings`). The editors are prefilled from that snapshot's drafts, not the live match, and each
+  editor's close clears only its own `editing` value, so a late answer never empties or closes another
+  editor. A command
+  typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
+  reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
+  Without a session or a project to check against, nothing replaces the draft; the New workspace
+  dialog checks against its scope project (the Chats container in chat mode) at the selected base ref.
+  A text that already holds pi argument syntax has no template draft (`templateBody: null`), so the
+  strip offers only skill and rule for it. `unavailable` keeps the draft and says another file wins or
+  the project is untrusted. After the send, or when the reload was
+  deferred, the composer is untouched and the confirmation names the command for next time. A rule never
+  changes the draft.
 
 ## Chat Resources
 
-[[submodule-web-chat-resources]] owns the three presentation surfaces — header trigger, composer
-dock, transcript-region inspector — and their shared row grammar. `ChatView` composes its barrel with
-the `useChatResources` integration hook: it mounts the trigger in the header, the dock between the queue
-strip and the composer (only while the inspector is closed), and the inspector inside the transcript
-region so the header and composer stay usable; it owns the open/selected state and fills the inspector's
-detail slot — `CommandLogView` fed by `useCommandLog` for a command, `SubagentTranscriptPane` for a
-subagent — and the subagent detail header's `renderSubagentModel` with `RunModelLabel`. No new shell pane, workbench resource
-kind or terminal attachment is involved. While the inspector is open the transcript underneath (its
-scroller with the breadcrumb trail, the Latest button and the unanchored ext-UI dock) is `inert`, so Tab and
-the region tracker never reach what the panel covers. The inspector is a non-modal Radix dialog whose
-document-capture Escape would close it before the composer saw the key: its `onEscapeKeyDown` yields while
-the focused composer has its own popup (mention list, slash menu, template slot session —
-`ComposerHandle.ownsEscape()`), so the first Escape closes that popup and the next one the inspector, which
-returns focus to its trigger. Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
-names rather than imports of the capability packages; the latest turn divider carries the "still
-running" chip as a parent-supplied deep link into the inspector. The resources view has a third list,
+[[submodule-web-chat-resources]] owns the presentation — the Resources card, the roster and the resource
+detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
+integration hook. `ChatView` builds the `⋯` menu's Resources row, the bubbles (*Idle island*) and the
+card; the menu row and the card's **Open all** reveal the **Resources tool**
+(`requestToolView(workspaceId, "resources")`).
+
+**Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
+mockup). `useResourcesCard` owns whether the card is open and the highlighted column; the resource
+bubbles and the latest divider's "N still running" chip (the kind with live work, subagents first) open
+it, while ✓N reveals the Resources tool. The pure `resourcesCardPlacement` decides what it is, and the store's
+`selectResourcesCardEdge` which edge of the chat pane it sits at (`card.edge`, the one value `ChatView`
+places both slots by): `bottom` in oldest first, and in newest first the client-local **Background work
+card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
+- Both forms are a **band across the whole chat pane** on the chat canvas — no radius, hairlines toward
+  the transcript — like the pre-island Resources dock (user-settled 2026-12, round 5; *Superseded:* an
+  elevated card as wide as the reading column, which read as a grey box on grey).
+- **Floating** while opened and not docked: a popover band bounded by its own chat pane (`collisionBoundary`,
+  so its height never spills over a neighbouring chat or panel; its rows scroll — review finding, 2026-12), opening up from the
+  bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
+  rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
+  Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
+  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable, or
+  nothing runs and no server needs attention — the card would have no column), so it never reappears on
+  its own when that ends.
+- **Docked** while **pinned** and the chat has live work or an MCP server needing attention
+  (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
+  the header, taking layout space instead of covering messages and capped
+  at 40% of the chat height. When everything settles it leaves (bubbles, ✓N and the tool remain).
+- **Nothing** while no work runs and no MCP server needs attention, pinned or not: every column would be
+  empty (*Card* in [[submodule-web-chat-resources]]). *Superseded (2026-12):* a pinned card opened while idle
+  floated.
+- **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
+  fuller view, and the bubbles reveal it instead.
+**Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header
+by default, since the card then opens next to the bubble that called it and mirrors with the rest of the
+chrome; *At the bottom* frees the newest messages at the cost of "pressed here, appeared there". At the
+bottom the bubbles stay in the header island, and with no message box below the bottom wrapper keeps the
+8px gap the box would leave. The setting changes nothing in oldest first, so its row is always shown and
+its description names newest first (*Rejected:* hiding it in oldest first — Settings has no dependent-row
+pattern).
+Pin is one client-local preference for every chat (`resourcesCardPinned`, user-settled), persisted by
+`shell`'s `resourcesCardPinPreference` like the island switch, with no Settings row: the card's Pin is
+its control. Pinning or unpinning moves focus to the Pin of the card's new placement. A card row's click
+waits the shared double-click window (`DOUBLE_CLICK_SETTLE_MS`) before it opens the preview tab and a
+double-click opens a kept tab instead: the tab replaces the chat — and the card — in their group, so an
+immediate preview would swallow the double-click. That pending preview dies with the card: Esc, ×, Open
+all, an outside press (at pointerdown — the popover only dismisses on the click), the card leaving or
+unmounting all cancel it, so a dismissed card never opens a tab
+later (review finding, 2026-12). `ChatResourcesCard` reads the chat's turns only while
+the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
+attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
+`constructor`). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
+footer and a Stop all confirmed by `ChatView`'s own `StopAllSubagentsDialog` — Stop all now lives only in
+the Resources tool, which keeps its dialog.
+
+**Resources tool.** A workbench tool ([[submodule-web-shell-layout]]) whose body, the lazy
+`ResourcesRailPane` (`resources-pane`, keyed by chat), shows the roster of the chat the rail tools follow
+(`selectRailPlanSessionId`: the chat of the attended center tab when it is a resource tab — read from
+workspace attention, since a restored resource tab has no editor-cache entry — else the workspace's chat tab — so opening a
+row never switches the pane to another chat). The pane owns the roster's per-kind expansion and its
+selection, which follows the workspace's active center tab while that is one of this chat's resource
+tabs (the same attention read) and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
+double-click keep), and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
+and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
+inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
+transcript, the Escape veto for composer popups and the focus return to the `⋯` trigger — a tool beside
+the chat and preview tabs replace it ([[submodule-web-chat-resources]] *Roster*).
+
+Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
+names rather than imports of the capability packages. The resources view has a third list,
 the session's MCP servers (`SessionResources.mcpServers`): `useChatResources` passes it only on an
 MCP-capable protocol (older hosts omit the field; either way there is no list) and
 extends the shared controls with `mcp.setSessionOverride` (Disable / Enable in this chat, applied at the
 next idle reload) and `mcp.reconnect`, keyed `mcp:<name>` beside the stop actions. `ChatView` adds the
-connected/starting servers to the trigger's count without making it breathe, mounts `ResourcesAttention`
-beside the trigger while a server needs sign-in, failed or awaits approval, and deep-links that marker and
-the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the inspector is open on a
-chat with servers it runs `watchMcpWorkspace`, restarted on every connected generation so a reconnect
-gets a fresh bounded read: the host publishes no edge when a server finishes
-connecting, and the `mcp.list` re-read is what makes it refresh status and push `session.resourcesChanged`.
-The divider's "still running" chip and the dock keep counting work only. No PID is shown — pi exposes
+connected/starting servers to the Resources row's count without making it breathe, adds the MCP-attention
+row (and the `⋯` trigger's dot) while a server needs sign-in, failed or awaits approval, and deep-links that row and
+the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
+chat with servers, and while an MCP resource tab is shown, each runs `watchMcpWorkspace`, restarted on
+every connected generation so a reconnect gets a fresh bounded read: the host publishes no edge when a
+server finishes connecting, and the `mcp.list` re-read is what makes it refresh status and push
+`session.resourcesChanged`.
+The divider's "still running" chip and the work bubbles keep counting work only; the MCP attention bubble
+and the card's MCP column are the servers' share. No PID is shown — pi exposes
 none — and there is no immediate per-server stop.
 
-**MCP server detail.** Selecting a server (`mcpResourceId`) fills the inspector's detail slot with
-`McpServerDetail`, an integration component like the subagent transcript pane: pi's last status line(s)
-for that server with their time, read from the store's held `mcp.status` snapshot of this chat (fresh
-because the open inspector watches the workspace), and **Calls in this chat** — newest first, each a
-collapsed row (state, tool, argument one-liner, clock time) that expands into the transcript's own
-`ToolRendererBody`, so the card is identical. The pure `mcpServerCalls` reads the chat's turns: an
+**MCP server detail.** A server's resource tab shows `McpServerDetail`, an integration component like
+the subagent transcript pane, whose main content is this chat's call history with the server
+(user-settled 2026-12, `resources-composer-card` mockup frame 7). A **summary** strip
+(`mcp-calls-summary`: N calls in this chat · M failed · K of T tools used, `mcpCallsSummary`) leads it;
+K counts distinct `mcp__*` tools by their wire name — a completed call's details may name the same tool
+differently from the sanitized pi name of one without details — not the three resource tools, and T is the snapshot's tool count while
+connected — unknown otherwise, so "of T" drops. Below it sit pi's last status line(s) for that server
+with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
+tab watches the workspace), then the calls: newest first (the detail runs the chat's generation-aware
+transcript sync, `useTranscriptSync`, itself, so a reconnect refreshes them even with the chat tab closed;
+concurrent syncs of one session, generation and revision share a single read (`sharedSynchronizeTranscript`) —
+review finding, 2026-12), one row per call on a shared column grid
+(Time · Tool · Arguments · Result · Show in chat; under a 36rem tab the row reflows — time and tool on its
+first line, arguments and result under the tool, Show in chat on a line of its own — so neither name nor
+error shrinks to nothing) — a list of rows, not a `<table>`, because each row's
+toggle expands it into the transcript's own `ToolRendererBody`, so the card is identical: like the subagent
+transcript pane, the detail provides its own `ChatMediaContext` (host-backed images) and a chat-scoped
+`ChatActions` carrying only the MCP actions (Full output, Sign in / Open settings), inert otherwise. Result is ✓,
+✗ with the result's first text line (`mcpCallError`; an unexecuted call says Failed), or running.
+**Show in chat** (`mcp-call-show-in-chat`) is `requestChatLocation` with the call's `toolCallId`, its
+message index from `turnIdByMessageIndex` and the message text as the fallback anchor: the shell's
+location reconciliation selects (or opens) the chat tab and the transcript reveals and flashes the call,
+leaving a preview tab where it is. A chat that never called the server says so in one muted line; the
+footer always says the calls come from this chat's transcript. The pure `mcpServerCalls` reads the chat's turns: an
 `mcp__*` call belongs to its result's `details.server` (pi's unsanitized name). Without it — still
 running, or thrown with `details: {}` — it belongs to the one snapshot server whose pi tool-name prefix
 it carries (`mcp__<name with every non-word character as _>__`; a 64-character hash-shortened name
@@ -2143,25 +2479,41 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-**Dock fold.** `ChatView` owns the dock's fold (`dockFold.ts`, keyed by workspace + chat like the
-inspector state), so the choice survives the dock unmounting while the inspector is open. While the
-interaction dock holds a call, the Resources dock is folded (user-settled, 2026-11): `ChatTranscript`
-reports the docked call's id (`onDockedInteractionChange`, a layout effect so the dock never paints
-unfolded first), a toggle made during that question applies to that call only, and when it leaves the
-dock the previous choice — or the count default — returns; the next question folds it again. Deriving
-the docked call in `ChatView` instead was rejected: it would re-render the whole view on every streamed
-delta.
-
-The dependency edges are `ChatView`/`useChatResources` → `resources`, `store`, `transport`,
-`BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`), `tools/subagent`
-(`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` → `tools/mcp`
-(the pure `mcpResult` readers) and `ToolRendererBody`, and `ChatView` → the transcript pane and
-`McpServerDetail`. The `resources`
+The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
+`store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
+`tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
+`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
+chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
+`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, `ResourceTab` → the transcript pane
+and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
+data: one open target at a time, read through `useCommandLog` (the command's output), its own
+`subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
+text, and `mcpServerCalls` over the chat's turns — nothing is read while no preview is open. The `resources`
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the
 integration hook and passed into its read-only view; the module never loads xterm.
 
+**Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
+(`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
+`resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
+focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
+`CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;
+the log is read by the tab's command ID, and a command the loaded roster lacks — an older history page
+after a reload — is headed by the summary that read returns, with Stop disabled until the roster holds it),
+`SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
+`watchMcpWorkspace` while shown — or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
+replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
+handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
+while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call
+history reads its turns: a kept tab whose chat tab was closed installs only the runtime (no chat tab, no
+editor-cache entry, the chat stays in history), under the same connection and deletion checks.
+
 The hook hydrates on mount/current welcome, subscribes to `session.resourcesChanged`, and coalesces
-invalidations behind one in-flight read. An invalidation during a read requires a fresh pass; a failed
+invalidations behind one in-flight read. Only the selected tab of a center group is mounted, so a
+resource tab or another view must not depend on `ChatView`: every `useChatResources` consumer of one
+scope shares **one** `startChatResourceSync` (`createChatResourceSyncs`, ref-counted, keyed by scope and
+connection/welcome generation and protocol), started by the first consumer and disposed with the last;
+control pending/error state stays per consumer. *Rejected:* a sync per consumer (double reads and
+subscriptions). An invalidation during a read requires a fresh pass; a failed
 read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
 view stays mounted on the same connection, and any success, push, manual Retry or unmount resets it;
 without it one refused read (#974: a full replay namespace) left the last snapshot claiming "Working" until a
@@ -2171,22 +2523,19 @@ the session and spend the host's error-report budget for no recovery. [[submodul
 failure handling, and `selectChatResourcesStaleness` names why a snapshot is not authoritative
 (`disconnected` socket/old protocol, a retrying `refreshFailed`, a permanent `unavailable`, or an in-flight
 `refreshing`).
-Metadata remains current while the inspector is closed; the header count is numeric only for an
+Metadata remains current while the tool is closed; the header count is numeric only for an
 authoritative snapshot and explicitly unknown otherwise. A welcome that proves the host predates the
-capability closes the inspector and its Stop-all confirmation, while an unknown protocol during
-reconnect merely makes them stale. Command output and subagent transcripts refresh only while that row
-is the inspector's selection. The shared `detailPolling` loop handles command output and subagent transcript reads:
+capability closes the Stop-all confirmations and turns the pane into its needs-a-newer-host notice, while
+an unknown protocol during reconnect merely makes them stale. Command output and subagent transcripts
+refresh only while their resource tab is shown. The shared `detailPolling` loop handles command output and subagent transcript reads:
 single-flight replacement snapshots, stopping on terminal/permanently unavailable results, and capped
 transient backoff with visibly retryable failures. Resource controls keep pending/error state scoped
 to their action and current connection; acknowledgement and detail-close focus semantics belong to
 [[submodule-web-chat-resources]]. Older history is one more such control, `loadOlder(kind)` (keyed
 `history:<kind>`, offered only by a host at `RESOURCE_HISTORY_PROTOCOL_VERSION` whose snapshot carries
 `history`): it asks `session.resourceHistory` for the page before the oldest finished record the store
-holds and hands it to the store, which keeps it only if it still continues that chain. `ChatView` owns the
-inspector's per-kind expansion beside its selection and resets both on every open; it tells the command
-log whether its row was interrupted and
-whether the host keeps logs (`retained`). No per-token subagent progress or tool-result rewriting is needed
-for the header count.
+holds and hands it to the store, which keeps it only if it still continues that chain. No per-token
+subagent progress or tool-result rewriting is needed for the header count.
 
 `backgroundCommandCompletion` is a fold-breaking historical row and a round opener, recognized by the
 contracts guard in both live reduction and hydration and carrying the message `timestamp`. Its row
@@ -2226,17 +2575,24 @@ Unknown custom messages retain their existing behavior.
   its `requestContinuation`), plus the hooks and dialogs
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
-  **`dockFold.ts`** (the Resources dock's fold state), **`McpServerDetail.tsx`** /
+  **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
+  Resources card's state, placement and its MCP tallies from the chat's turns), **`useLiveActivity.ts`** (the
+  island's live status and outcome flash), **`McpServerDetail.tsx`** /
   **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
+  **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
+  `panels`' Context pane),
   **`useTranscriptSync.ts`** (successful-compaction + connection-generation canonical transcript
   reconciliation), `SkillsDialog.tsx`, **`useProjectTrustSummary.ts`** (the trust-summary read the Skills
   dialog shares with `panels/ProjectTrustNotice` and New Workspace; its pure derivation and copy live in the
   store-free `projectTrust.ts`), **`pullRequestCompletion.ts`** (`usePullRequestCompletion`: the pages,
   sizes, lookups and remembered filter behind a `/<command> <argument>` that takes a pull request — used by
   `ChatView` and `panels`' New Workspace prompt; its pure parsing lives in the store-free
-  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`,
-  `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
+  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
+  **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
+  `ChatView` and `panels`' New Workspace prompt mount the slot),
+  `SubagentTranscriptPane.tsx`, **`ResourceTab.tsx`** + **`resourceTabs.ts`** (*Resource tabs*),
+  **`ResourcesRailPane.tsx`** (the Resources tool's body, *Chat Resources*), **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it
   back through the stable client-preference adapter or host-qualified localStorage — the store itself
@@ -2275,8 +2631,10 @@ Unknown custom messages retain their existing behavior.
   **`useTranscriptSync.ts`** authoritative read that converges an existing runtime. A
   **rejected** send (`prompt`/`steer`/`followUp`) lands in the chat via the store's `appendErrorTurn` —
   never swallowed and never given the settlement-only Try again affordance; *streaming* faults arrive as pi
-  events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, so its text
-  and images also go back to the composer to be trimmed and resent.
+  events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, and one the
+  host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
+  staged; the error turn says so in the user's language), so their text and images also go back to the
+  composer, to be trimmed, or resent once the removal is undone.
 
 ## Streaming model
 
@@ -2302,11 +2660,39 @@ kept in state) — stable row/step ids keep fold state across snapshots.
 **One live indicator, always.** pi splits a run into several assistant messages, so the reducer sweeps
 the per-message `streaming` flag on new-message start and the final `agent_settled` (at most one turn is
 ever flagged). The session remains live across attempt-level `agent_end` events. The loader
-is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
+is **one status on the composer** (`LiveActivity`, *Idle island*: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
-trailing turn is a running compaction) — not a per-turn cursor — so it can't
-duplicate and it fills the post-send gap. Outside the streaming window (a manual compact, or the
-pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer is absent by design —
+trailing turn is a running compaction, `retrying` while a retry turn trails (the retry row's own
+`chat.retry.*` words), `waiting-subagents` while a foreground `Agent` call has no result yet (a background one
+reads as a running tool, and either reads `working` once its result is in), and `awaiting` while a
+question waits for the user) — not a per-turn cursor — so it can't
+duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time —
+`Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
+re-announces the live region. Token counts stay out of it: usage is what the host reports from pi,
+never summed from message content here. The time is the running form of the divider's “Done in 1m 25s” and uses the same
+parts: the nearest round opener (`liveRunStartMs` shares `turnDivider`'s opener lookup and its run boundary
+with the tooltip's step count, `liveRoundToolCount`; an opener with
+no timestamp shows no time rather than an older round's), the same ends — the opener message's
+`timestamp`, which the host stamps once pi echoes the prompt (after any pre-prompt compaction; queued,
+waking and hydrated openers are host-stamped too), read against the browser's clock, as the
+divider reads it against the closer's browser-stamped `endedAt` — and `formatElapsed`, so the last
+value runs into the divider's without a jump. Both are therefore off by any host–browser clock
+difference (none on the desktop app, where both run on one machine); correcting that would take a
+host-clock offset, not a rewritten opener timestamp, which `matchTurnReceipt` compares with host times. A run with no opener of its own — a TODO nudge or a late question answer, whose
+trigger never becomes a turn — would otherwise inherit the closed round's prompt, so only an opener
+at or after the runtime's `idleTurnCount` (the transcript length when the chat was last idle:
+settled, or hydrated/reconciled while not streaming — a hydrated transcript has no success closers
+to tell rounds apart) is the run's own; without one the run counts from `runStartedAt` (set on its
+first `agent_start`, kept across retries, cleared on `agent_settled`). Only a chat first opened, or reconciled, in the middle of a run has no boundary; it
+falls back to a round closer (a `system` turn with `endedAt`, or an `error` with a `failure`)
+following the opener, so such a run without a prompt of its own can still read the previous
+round's prompt until turn timing moves to host-recorded data.
+Thinking, streaming, tool calls and retries all count, and only a new opener (a steer or the next
+queued prompt) restarts it, as it starts a new divider round. The time shows from the first rounded
+second and ticks exactly when that second changes (not on a free-running interval, which skips or
+repeats a second). The counter is per chat because each chat derives its own run, and it
+vanishes with the status when the run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
+pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the status is absent by design —
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make
 the lifecycle assertable.

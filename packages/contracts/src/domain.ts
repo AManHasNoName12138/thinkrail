@@ -14,7 +14,7 @@ export interface SessionStateRecord {
 export const FIRST_PROMPT_MAX_LENGTH = 200;
 
 const SKILL_BLOCK = /^\s*<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*/;
-const SKILL_COMMAND = /^\s*\/skill:(\S+)[ \t]*/;
+const SKILL_COMMAND = /^\s*\/skill:(\S+)\s*/;
 
 export function clampToCodePoints(text: string, maxUnits: number): string {
 	if (text.length <= maxUnits) return text;
@@ -152,7 +152,7 @@ export interface Workspace {
 	baseBranch: string;
 	diffBase?: string;
 	renamed?: boolean;
-	/** Session id of the chat whose `set_title` named the workspace but kept its branch; only that chat may still move it. */
+	/** Session id of the chat whose `set_title` temporarily kept its branch; published branches never owe a move. */
 	branchNamePending?: string;
 	initialTerminalPending?: true;
 	diffStats?: DiffStats;
@@ -375,6 +375,8 @@ export interface OpenPrResult {
 	review?: OpenBranchReview;
 	url?: string;
 	compareUrl?: string;
+	/** `compare` only: the description that did not fit the review page link (`PR_COMPARE_BODY_PROTOCOL_VERSION`). */
+	omittedBody?: string;
 	/** `updated` only: whether the `gh pr edit --body` refresh actually succeeded. */
 	bodyRefreshed?: boolean;
 	/** `compare` only: why the direct gh path was unavailable, when the host could tell. */
@@ -1390,6 +1392,8 @@ export interface GithubAuthStatus {
 	connected: boolean;
 	login?: string;
 	scopes?: string[];
+	/** gh couldn't confirm its github.com account (e.g. no network): not a sign-out. */
+	unverified?: true;
 }
 
 export interface HostEnvironmentVar {
@@ -1463,6 +1467,7 @@ export const FONT_FAMILY_NAME_MAX_LENGTH = 128;
 export const FONT_FALLBACKS_MAX = 8;
 /** `editorDelta`: the editor and diffs render this many px below the code size. */
 export const CODE_FONT_SIZE = { min: 10, max: 24, default: 13, editorDelta: 2 } as const;
+export const TERMINAL_FONT_SIZE = { min: 10, max: 24 } as const;
 export const FONT_WEIGHT_OFFSET = { min: -70, max: 130, step: 10, default: 0 } as const;
 
 const FONT_NAME_DELIMITERS = /["\\;{}]/;
@@ -1523,6 +1528,15 @@ export function isCodeFontSize(value: unknown): value is number {
 	);
 }
 
+export function isTerminalFontSize(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= TERMINAL_FONT_SIZE.min &&
+		value <= TERMINAL_FONT_SIZE.max
+	);
+}
+
 export function isFontWeightOffset(value: unknown): value is number {
 	return (
 		typeof value === "number" &&
@@ -1533,7 +1547,15 @@ export function isFontWeightOffset(value: unknown): value is number {
 	);
 }
 
-export type LayoutToolId = "projects" | "specs" | "files" | "review" | "plan" | "artifacts";
+export type LayoutToolId =
+	| "projects"
+	| "specs"
+	| "files"
+	| "review"
+	| "plan"
+	| "artifacts"
+	| "context"
+	| "resources";
 
 export type LayoutBottomAlignment = "center" | "center-left" | "center-right" | "full";
 
@@ -1671,6 +1693,10 @@ export interface AppConfig extends ThemePreference {
 	terminalWindowsShell: TerminalWindowsShell;
 	/** Idle days after which a quiet workspace settles onto its project's shelf; `null` = never. */
 	settleIdleDays: number | null;
+	/** Absolute host folder new managed worktrees go into as `<root>/<project slug>/<branch>`; unset is `<dataDir>/worktrees`. */
+	worktreeDirectory?: string;
+	/** Days a workspace stays settled before the app suggests removing it; `null` = never suggest. */
+	settledRemovalDays: number | null;
 	/** Host folder new projects and clones go into by default; `~` is the host user's home. */
 	projectsFolder: string;
 	/** The first agent clone told the user about the projects folder; host-maintained, never client-written. */
@@ -1682,6 +1708,8 @@ export interface AppConfig extends ThemePreference {
 	extensionSettings: ExtensionSettingValues;
 	/** Load skills from other agents' user directories and Claude plugins in projects that do not decide for themselves. */
 	otherAgentSkills: boolean;
+	/** v141: offer to save a prompt the user keeps repeating as a skill, template or rule. */
+	repeatHints: boolean;
 	/** pi package identities (`PiPackageSummary.identity`) switched off host-wide; pi has no such setting. */
 	disabledPackages: string[];
 	/** UI language: `"system"` (follow the browser) or a BCP-47 tag; an unavailable tag renders English. */
@@ -1692,8 +1720,10 @@ export interface AppConfig extends ThemePreference {
 	interfaceFont: FontChoice;
 	/** The editor, diffs, code blocks and the terminal. */
 	codeFont: FontChoice;
-	/** Terminal and code blocks, in px; the editor and diffs render 2 px smaller. */
+	/** Code blocks, and the terminal unless it has its own size, in px; the editor and diffs render 2 px smaller. */
 	codeFontSize: number;
+	/** v143: the terminal's own size in px; `null` follows `codeFontSize`. */
+	terminalFontSize: number | null;
 	/** Ligatures in the editor, diffs and code in chat and documents; the terminal never draws them. */
 	codeLigatures: boolean;
 	/** Shifts every text weight but the brand face's together. */
@@ -1814,10 +1844,12 @@ export type AppConfigUpdate = Partial<
 		| "reviewModel"
 		| "reviewEffort"
 		| "recentModels"
+		| "worktreeDirectory"
 		| "pullRequestFilters"
 		| "projectsFolderNoticeShown"
 	>
 > & {
+	worktreeDirectory?: string | null;
 	/** Merged per project; `null` forgets a project's filter. */
 	pullRequestFilters?: Record<string, PullRequestFilter | null>;
 	defaultModel?: WireModel | null;
@@ -1905,14 +1937,23 @@ export const DEFAULT_PROJECTS_FOLDER = "~/thinkrail";
 export const PROJECTS_FOLDER_MAX_LENGTH = 4096;
 
 const PROJECTS_FOLDER_ROOTED = /^(?:~(?:$|[\\/])|\/|[A-Za-z]:[\\/]|\\\\)/;
+const WORKTREE_DIRECTORY_ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
 
-export function isProjectsFolder(value: unknown): value is string {
+function isHostFolder(value: unknown, rooted: RegExp): value is string {
 	return (
 		typeof value === "string" &&
 		value.length <= PROJECTS_FOLDER_MAX_LENGTH &&
 		!value.includes("\0") &&
-		PROJECTS_FOLDER_ROOTED.test(value.trim())
+		rooted.test(value.trim())
 	);
+}
+
+export function isProjectsFolder(value: unknown): value is string {
+	return isHostFolder(value, PROJECTS_FOLDER_ROOTED);
+}
+
+export function isWorktreeDirectory(value: unknown): value is string {
+	return isHostFolder(value, WORKTREE_DIRECTORY_ABSOLUTE);
 }
 
 export function isSettleIdleDays(value: unknown): value is number | null {
@@ -1924,6 +1965,43 @@ export function isSettleIdleDays(value: unknown): value is number | null {
 			value <= SETTLE_IDLE_DAYS.max)
 	);
 }
+
+export const SETTLED_REMOVAL_DAYS = { min: 1, max: 365 } as const;
+
+export function isSettledRemovalDays(value: unknown): value is number | null {
+	return (
+		value === null ||
+		(typeof value === "number" &&
+			Number.isInteger(value) &&
+			value >= SETTLED_REMOVAL_DAYS.min &&
+			value <= SETTLED_REMOVAL_DAYS.max)
+	);
+}
+
+/**
+ * What would keep a settled workspace: uncommitted files, unpushed commits, an open review, and a
+ * checkout git cannot move aside (it holds an initialised submodule); `null` = no answer (unsafe).
+ */
+export interface WorkspaceRemovalCheck {
+	id: string;
+	dirty: number | null;
+	unpushed: number | null;
+	reviewOpen: boolean | null;
+	movable: boolean | null;
+}
+
+/** Why the host kept a settled workspace the user asked to remove. */
+export type SettledRemovalRefusal = "changed" | "running" | "unsafe";
+
+export type SettledRemovalResult =
+	| { removed: true }
+	| { removed: false; reason: SettledRemovalRefusal };
+
+/** The host's deadline for one slow git step, such as moving or deleting a worktree. */
+export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
+
+/** The client's wait for one `workspace.removeSettled`: its checks plus up to three slow git steps. */
+export const SETTLED_REMOVAL_TIMEOUT_MS = 4 * SLOW_GIT_TIMEOUT_MS;
 
 export const SYSTEM_LOCALE_PREFERENCE = "system";
 
@@ -2150,18 +2228,21 @@ export const DEFAULT_CONFIG: AppConfig = {
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,
+	settledRemovalDays: null,
 	projectsFolder: DEFAULT_PROJECTS_FOLDER,
 	projectsFolderNoticeShown: false,
 	disabledSubagents: [],
 	disabledExtensions: [],
 	extensionSettings: {},
 	otherAgentSkills: false,
+	repeatHints: false,
 	disabledPackages: [],
 	locale: SYSTEM_LOCALE_PREFERENCE,
 	onboardingDismissed: false,
 	interfaceFont: { family: null, fallbacks: [] },
 	codeFont: { family: null, fallbacks: [] },
 	codeFontSize: CODE_FONT_SIZE.default,
+	terminalFontSize: null,
 	codeLigatures: false,
 	fontWeightOffset: FONT_WEIGHT_OFFSET.default,
 	keybindings: {},
@@ -2170,7 +2251,12 @@ export const DEFAULT_CONFIG: AppConfig = {
 
 export type FontSettings = Pick<
 	AppConfig,
-	"interfaceFont" | "codeFont" | "codeFontSize" | "codeLigatures" | "fontWeightOffset"
+	| "interfaceFont"
+	| "codeFont"
+	| "codeFontSize"
+	| "terminalFontSize"
+	| "codeLigatures"
+	| "fontWeightOffset"
 >;
 
 /** Each font field independently: a malformed one falls back to its own default. */
@@ -2179,12 +2265,16 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 	const interfaceFont = Reflect.get(record, "interfaceFont");
 	const codeFont = Reflect.get(record, "codeFont");
 	const codeFontSize = Reflect.get(record, "codeFontSize");
+	const terminalFontSize = Reflect.get(record, "terminalFontSize");
 	const codeLigatures = Reflect.get(record, "codeLigatures");
 	const fontWeightOffset = Reflect.get(record, "fontWeightOffset");
 	return {
 		interfaceFont: isFontChoice(interfaceFont) ? interfaceFont : DEFAULT_CONFIG.interfaceFont,
 		codeFont: isFontChoice(codeFont) ? codeFont : DEFAULT_CONFIG.codeFont,
 		codeFontSize: isCodeFontSize(codeFontSize) ? codeFontSize : DEFAULT_CONFIG.codeFontSize,
+		terminalFontSize: isTerminalFontSize(terminalFontSize)
+			? terminalFontSize
+			: DEFAULT_CONFIG.terminalFontSize,
 		codeLigatures:
 			typeof codeLigatures === "boolean" ? codeLigatures : DEFAULT_CONFIG.codeLigatures,
 		fontWeightOffset: isFontWeightOffset(fontWeightOffset)
@@ -2445,6 +2535,74 @@ export function isValidTemplateName(name: string): boolean {
 		!name.includes(":") &&
 		!isWindowsDeviceName(name)
 	);
+}
+
+export type RepeatPick = "skill" | "template" | "rule";
+
+export interface RepeatDrafts {
+	name: string;
+	description: string;
+	skillBody: string;
+	/** `null` when the text already holds pi argument syntax (`$1`, `$@`, `${…}`) a template would expand. */
+	templateBody: string | null;
+	argumentHint: string;
+	rule: string;
+}
+
+export interface RepeatMatch {
+	/** An opaque hash of the instruction; never its text. */
+	fingerprint: string;
+	/** Other sessions that sent it. */
+	sessions: number;
+	since: number;
+	pick: RepeatPick;
+	/** The draft's variable parts in order: the saved command's arguments. */
+	variables: string[];
+	drafts: RepeatDrafts;
+}
+
+export type AuthoringScope = "personal" | "project";
+
+export interface RuleTarget {
+	path: string;
+	exists: boolean;
+	/** The file's last lines, for the append preview. */
+	tail: string[];
+}
+
+export interface AuthoringTargets {
+	skills: { personal: string; project?: string };
+	templates: { global: string; project?: string };
+	rules: { personal: RuleTarget; project?: RuleTarget };
+}
+
+/** `unavailable`: reloaded, but the saved command does not run the saved file there (shadowed, untrusted). */
+export type AuthoringReload = "reloaded" | "deferred" | "none" | "unavailable";
+
+export interface AuthoredFile {
+	path: string;
+	reload: AuthoringReload;
+}
+
+export type RepeatHintAction = "shown" | "skill" | "template" | "rule" | "dismissed" | "never";
+
+export const REPEAT_HINT_ACTIONS: readonly RepeatHintAction[] = [
+	"shown",
+	"skill",
+	"template",
+	"rule",
+	"dismissed",
+	"never",
+];
+
+export const SKILL_NAME_MAX_LENGTH = 64;
+
+/** Longer texts are pasted material, never a repeat-hint instruction; the check skips them unparsed. */
+export const REPEAT_MAX_TEXT_LENGTH = 4_000;
+
+/** Pi's skill-name rule (lower-case letters, digits, single inner hyphens, at most 64 chars). */
+export function isValidSkillName(name: string): boolean {
+	return name.length <= SKILL_NAME_MAX_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
 }
 
 export type ReviewCommentKind = "inline" | "diff" | "file" | "review";

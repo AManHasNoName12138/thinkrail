@@ -141,7 +141,19 @@ re-opened transcripts provider-valid.
     and `admitRun` rejects every run with "The chat's saved model … is unavailable" until
     `setSessionModel` succeeds. Whatever model pi picked internally is never sent to, so the explicit
     choice is the only switch and pi records it as a `model_change`. Opening does not change the saved
-    model, so the chat restores it once that provider returns. Post-mortem (#1309): the earlier design
+    model, so the chat restores it once that provider returns. The same guard covers a session the host
+    creates or attaches **without** a model (no model is offered at all, or the transcript records none):
+    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is a model
+    of the runtime that is not in `settledAvailableModels` (a hidden provider's, or one the account is not
+    served) the chat reports
+    `model: null`, omits `contextUsage` from `getSessionStats` (keeping recorded token and cost totals),
+    reports `model: null` and `contextWindow: null` in `getContextBreakdown`, and `admitRun` rejects runs
+    with "No model is selected for this chat" until `setSessionModel` succeeds (the same stats and
+    breakdown omission applies while a saved model is unavailable). When pi finds nothing, `session.model` is pi-agent-core's `unknown`
+    placeholder, which is no runtime model: that state is left as it was, because a chat without any model
+    must still accept an answer to a pending question (the first version of this guard treated the
+    placeholder as an unoffered pick and broke exactly that; the no-agent e2e suite caught it).
+    Post-mortem (#1309): the earlier design
     let pi's settings/provider default answer silently and discarded `modelFallbackMessage`, billing a
     13× pricier model on another provider with no `model_change` and no warning.
 
@@ -170,6 +182,24 @@ re-opened transcripts provider-valid.
     and a failed re-read keeps the last listing. Failures log only a closed count, never provider ids or
     the provider's error text. Direct API keys and other subscriptions keep pi's catalog: no listing was verified to
     agree with pi's aliases there.
+    It also owns the **hidden providers** (`isHiddenProvider`, today only `google-ai-ultra`): a provider pi
+    ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
+    generation's `provider.status` allowlist (and `statusProviderIds` filters it out even if a user
+    extension registers that id), `delegation` enforces it at subagent model selection (`availableModels`
+    through `settledAvailableModels`) and child admission (`isModelAllowed`), `piRuntime` guards every
+    shared `ModelRuntime`'s `resolveModel`, `getAuth`, `checkAuth`, `hasConfiguredAuth`, and network
+    catalog `refresh` (excluding hidden provider ids while keeping local availability passes intact) so
+    neither a virtual-model router, a network catalog refresh, nor any direct or delegated request can
+    resolve credentials, probe catalogs, or stream through a
+    hidden provider, and `auth` refuses a sign-in
+    for it, so a sign-in the pi CLI stored for it reaches no picker, default, delegated run or chat run,
+    and a chat saved on one of its models opens as "saved
+    model unavailable". Pi's own catalog and availability pass still see that credential (the host does not
+    patch pi's runtime to drop the provider), while the shared runtime's auth and routing guards block any
+    use of it. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
+    source describes as approved by Google for pi only ("forks and other apps must register their own
+    client"); offering it from a JetBrains app is a product and compliance decision, taken as "hide" for
+    now (removal gate in [[pi-compatibility]]).
   - `modelDefaults` — `piDefaultModelRef()` reads pi's global `defaultProvider`/`defaultModel`, undefined when
     either is unset or the file is unreadable. `preferredDefaultModel(available)`: pi's `defaultModelPerProvider` in pi's order,
     then any available model whose id is one of those defaults, else the first available model. Pi does
@@ -260,12 +290,18 @@ re-opened transcripts provider-valid.
     reverting is a manual `models.json` edit.
   - `customEndpoints` — the settings adapter for the user's own OpenAI-compatible servers (a company
     gateway or a local llama.cpp / vLLM / sglang / Ollama / LM Studio server), again a `models.json` editor
-    and not a registry: each is a `custom-*` provider with `api: "openai-completions"`, served by pi like any
-    hand-written one, so the pi CLI sees the same models. Only `custom-*` entries are listed, edited or
-    removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
+    and not a registry: each is a `custom-*` provider with `api: "openai-completions"` or
+    `"openai-responses"`, served by pi like any hand-written one, so the pi CLI sees the same models.
+    The form owns the provider-level API; an omitted draft API preserves the saved choice, or defaults
+    a new provider to Chat Completions. Other values are refused before writing. Manually configured
+    Responses providers are listed too. Switching APIs refuses a selected model whose explicit
+    `models[].api` would still route it differently, directing the user to `models.json`;
+    unchanged-API edits preserve those handwritten overrides. pi does not apply an `api` inside
+    `modelOverrides`, so that unmanaged field is preserved without blocking a switch. Only `custom-*`
+    entries are listed, edited or removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
     (credentials, a query string, not http/https) is not listed either, so its secret never reaches a
     client; pi still serves it.
-    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions`
+    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions` / `/responses`
       suffixes and is refused with credentials or a query string. The host `GET`s `<base>/models` (5s) and,
       only on a 404 for a base without `/v1`, `<base>/v1/models` once (whose failure is reported unless it
       is also a 404). The only standard part of that
@@ -295,11 +331,13 @@ re-opened transcripts provider-valid.
       context the draft's value is kept, or omitted when there is none. A user window only widens a
       detected context and is not used without one, as pi-ai clamps each request to the window pi uses
       and fitting down would only lose a saved value (#1350). The fit runs only on Save, so a larger user
-      window never raises a value that fits. Cost is zero. A new provider
+      window never raises a value that fits. Cost is zero. A new Chat Completions provider
       gets conservative compat (`supportsStore: false`, `supportsDeveloperRole: false`, `maxTokensField:
       "max_tokens"`) because pi detects compat from the URL and would send OpenAI-only fields to an unknown
-      host; every OpenAI-compatible server accepts these. An edit keeps the provider's `compat` and every
-      field the form doesn't manage, and removes the managed fields (`maxTokens`, `reasoning`, `input`)
+      host; every Chat Completions-compatible server accepts these. A new Responses provider uses pi's
+      own API defaults. Switching to Chat Completions adds its defaults beneath any handwritten compat.
+      An edit otherwise keeps the provider's `compat` and every field the form doesn't manage, and
+      removes the managed fields (`maxTokens`, `reasoning`, `input`)
       from that model's `modelOverrides`, which pi would otherwise apply over the saved values. The
       context window is not one of them: `models[].contextWindow` holds only the detected value, which is
       what the listing reports, and `modelOverrides.<id>.contextWindow` is the user's own value, owned by
@@ -432,6 +470,29 @@ re-opened transcripts provider-valid.
     best-effort reader: an unreadable transcript or session directory is logged and left unbaselined
     instead of blocking host startup, while the later snapshot keeps failing until the file is repaired.
     Receipt writes are serialized and atomic.
+    Disk-only state reads reuse a bounded in-memory `diskSessionCache` projection, never an attached
+    `SessionManager` or a final `SessionState`. The existing strict header scan and pi listing still run
+    before each authoritative read. A snapshot keeps the title, first prompt, last branch activity and
+    `sessionState`'s minimal entries from the last user prompt onward (the whole branch when there is no
+    user prompt); older entries cannot affect the latest run or an unsuperseded interactive call. Known
+    message formats drop text, image bytes, tool arguments and result bodies, and an assistant message keeps
+    only its tool-call ids/names, stop reason and time — not its api, provider, model or usage, which the
+    derivation never reads (the full-branch and projected `sessionState.test.ts` runs pin that equivalence;
+    a derivation that starts reading another field must extend the projection). An unknown message role
+    retains its original entry under the same cache budget, preserving the previous reader's behavior.
+    Receipts, cancellation/completion
+    metadata and the enabled interactive-tool registry remain live inputs to every derivation.
+    The cache holds at most 2,048 snapshots and 8 Mi characters of serialized projection. It admits a
+    snapshot only while it fits and never evicts a valid one to make room: every state read scans the same
+    files in the same order, so recency eviction would throw out exactly the snapshot the next scan needs
+    and a working set over the budget would miss on every file. Past the budget, hits degrade to roughly
+    budget ÷ working set instead. Each read checks
+    the resolved path's device, inode, size, nanosecond modification/change times and mode; changed,
+    missing or unreadable files discard their entry. A parse that changes its own file (pi migration) or
+    overlaps an external write is returned for that read but never cached under an old stamp. Directory
+    discovery prunes deleted entries, trash/workspace removal forgets their snapshots, and disposal
+    clears the cache. This removes repeated `SessionManager.open`/branch projection work, not pi's
+    remaining per-scan listing cost or cold-start parsing.
     Sessions publish full state records on semantic change. Pending extension dialogs retain their
     full request so reconnecting clients can render and answer the exact blocker rather than seeing an
     unusable needs-input marker.
@@ -478,7 +539,7 @@ re-opened transcripts provider-valid.
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
-    entry) / `getSessionStats` (+ contextUsage) / `getSessionCommands` /
+    entry) / `getSessionStats` (+ contextUsage) / `getContextBreakdown` (*Context breakdown*) / `getSessionCommands` /
     `listAvailableModels` / `listSettledModels` (the same snapshot without starting a refresh) / **`clampThinkingForModel`** (pi's `clampThinkingLevel` for a `{model, level}`
     pair — `model.clampThinking`; the host uses it so defaults and live-session effort changes follow Pi).
     Earlier, #394 showed ThinkRail's `available[0]` differed from Pi's pick and hit a proxy 400. ThinkRail
@@ -579,7 +640,10 @@ re-opened transcripts provider-valid.
     in the same pending set; `getSessionWorkspaceId(sessionId)` (the live session→workspace
     lookup the host's `set_title` handler keys on) and `getSessionAttribution(sessionId)` (the same, also for a
     session still preparing — the extension-UI publisher's scope, since `session_start` runs before
-    registration); `removeSession`/`disposeAllSessions`;
+    registration); **`hasBusySession(workspaceId)`** (true while a session
+    there is preparing, compacting, holding an admitted prompt's pre-flight or held reservation, working,
+    waiting for input, or holding queued messages — the host's
+    long-settled removal guard); `removeSession`/`disposeAllSessions`;
     **`removeWorkspaceSessions(workspaceId, cwd?)`** (the **archive teardown**: close session admission for
     the workspace before its first await, capture every registered parent, synchronously close its resource
     owners, and start parent abort/removal while concurrently draining preparations from the retired
@@ -629,8 +693,8 @@ re-opened transcripts provider-valid.
     `agent.state.pendingToolCalls` and a dialog anchors only while **exactly one** call is running (the
     common gate-before-a-tool case; parallel calls stay unanchored rather than guess), and
     `selectForToolCall` anchors explicitly and carries the call's `toolInput` (the MCP guard). `setExtUiPublisher`
-    (server→client push seam; an optional `ExtUiAudience` narrows a push to clients below a protocol
-    version), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
+    (server→client push seam; an optional `ExtUiAudience` narrows a push by `belowProtocol` and/or
+    `atLeastProtocol`), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
@@ -795,7 +859,10 @@ re-opened transcripts provider-valid.
     extension's tool is simply not interactive, so a foreign same-name call gets the ordinary error repair.
     A length-truncated call receives the same error repair as any other non-executable tool call. With no
     live phase, `respondToTool` injects a `tool-response` custom message (content from `describeResponse`,
-    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})`. Thus the question
+    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})` — or, when the chat
+    has an `unavailableModel` (saved model unavailable or pi's unoffered auto-pick), persists the reply
+    with `triggerTurn: false` (still behind the reload gate) and republishes state so the questionnaire
+    clears without starting a turn until the user picks a model. Thus the question
     survives without restoring a JavaScript promise or calling low-level `Agent.continue`; an uncommitted
     Submit simply appears again. Queue entries remain Pi-owned and live-only by explicit scope. The card
     derives both forms from the transcript (native live result versus pending marker + custom response).
@@ -834,10 +901,11 @@ re-opened transcripts provider-valid.
   - `imageGuard` — the oversized-image guard: an inline extension (`oversizedImageGuard`, one of
     `buildResourceLoader`'s shared factories and the whole delegated-child base set) hooked on pi's
     **`context` event** (fired before every LLM
-    call, live sessions included). **Anthropic-family only**: the caps are Anthropic's model-level rules,
-    so the handler gates on the context's active model (`isAnthropicFamilyModel` — native
+    call, live sessions included). The existing byte, format and dimension rules are
+    **Anthropic-family only**: the handler gates those on the context's active model
+    (`isAnthropicFamilyModel` — native
     `anthropic`/`anthropic-messages`, or a Claude model id through Bedrock/Vertex/aggregators; unknown
-    model ⇒ no-op) and every other provider's image context passes through untouched. It sniffs each image block's pixel dimensions straight from the base64
+    model ⇒ no-op). It sniffs each image block's pixel dimensions straight from the base64
     header bytes (PNG/JPEG/GIF/WebP — no codec, never strips what it can't sniff; **bounded work per
     pass**: only a 256KiB decoded prefix is ever materialized — a JPEG whose SOF lies beyond it sniffs as
     unknown, not stripped — and each block is sniffed exactly once per pass) and replaces any block
@@ -860,8 +928,26 @@ re-opened transcripts provider-valid.
     has no image codec (the autoResize tradeoff above), so the guard transforms the **outgoing context
     only** — session file and transcript stay untouched, and a stuck chat recovers on its very next
     message. The count-aware cap also degrades a raw >2000px `read`-tool image to a note instead of a
-    brick once a session crosses 21 images. Pure core (`guardOversizedImages`, plus `imageDimensions` now
-    owned by `images`) unit-tested with hand-built header bytes.
+    brick once a session crosses 21 images.
+    Every model's declared positive integer `inputLimits.images.maxPerRequest` bounds the **number of
+    image occurrences** that survive the per-image rules (format, payload, 8000px). Missing or invalid
+    metadata falls back to a conservative 100-image budget (`ANTHROPIC_IMAGE_COUNT_FALLBACK`) only for
+    Anthropic-family models; other models without a declared count pass through, and an explicit larger
+    limit is honored, so a model declaring 600 images keeps that capacity. The count runs **before** the
+    request-wide rules (the >20-image 2000px cap and the 24MB budget), which then measure only what is
+    sent, so an untrimmed history never costs the newest images. Excess images are dropped oldest first
+    in steps of a fifth of the limit: the trim point moves once per step rather than once per new image,
+    so the rewritten prefix — and the provider's prompt cache — stays stable between steps, at the price
+    of sending up to a fifth fewer images than allowed. Dropped images become short text notes; all
+    existing text, message ordering and metadata remain intact. Count positions, not object identities:
+    the same image object can occur in both old and recent messages. This runs on every request,
+    including retries, without mutating the session or its append-only transcript. Known gap: a virtual
+    (router) model is gated on its own metadata, not on the model it routes to.
+    A custom endpoint can declare a lower count in its model's `models.json` `inputLimits` (or a
+    `modelOverrides` entry); an endpoint whose actual cap is lower than its declared cap must correct
+    that metadata. The fallback is a host protection budget, not a claim that every Anthropic endpoint
+    has the same provider limit. Pure rules are unit-tested; an in-process pi session probe verifies
+    repeated outgoing contexts are bounded while the stored transcript retains every image.
   - `skillCatalog` — the skill-listing budget (#1210): an inline extension in `buildResourceLoader`'s
     shared factories and the opt-in `childExtensionFactories` — never the tool-free base set, since it
     registers `skill_search` (pi-delegation decision #25), so a child gets it only with `extensions: true`
@@ -1145,6 +1231,13 @@ re-opened transcripts provider-valid.
     name) or its workspace is still unnamed, a `before_agent_start` hook adds a state-specific
     **`pending-naming`** system-prompt section ("this chat has no title yet … call set_title with chat_title
     before your other tool calls … otherwise ignore this note"); with it the same real-task turn named 3 of 3.
+    A later model (Claude Opus 4.8, low effort) still skipped naming on a small edit in 3 of 7 runs. It read the
+    workflow text's "edits that change no behavior … proceed directly" as leave to skip the step ("This is a
+    simple task — no behavior change"). So the section now says that any request asking for work counts,
+    however small (a one-line edit, a quick question about the code, a command to run), that naming does
+    not depend on whether a workflow applies, and that only a greeting or a message with no task is exempt.
+    With that wording the same live scenario named 8 of 8 runs, with no narration preamble, and the published
+    workspace scenario named 2 of 2.
     The section and the guidelines name the fields still missing (`workspace_name` and `branch` while the
     workspace is unnamed) because "once" alone let a call name only the chat. Its wording is
     deliberately low-pressure: an earlier "first action … even when the answer is one sentence" made the model
@@ -1352,7 +1445,8 @@ re-opened transcripts provider-valid.
     every load (MCP servers › Trust).
     `listSkillCommands(cwd, admission)` reuses the same gated inputs through a short-lived skills-only
     `DefaultResourceLoader` (no model/session/transcript, no extension factories) for pre-workspace
-    autocomplete, cached briefly per `(cwd, admission)`; **`listSkillCatalog(cwd, admission)`** is the Skills
+    autocomplete, cached briefly per `(cwd, admission)` (`invalidateSkillCommandCache` drops it when the
+    host has just written a skill, so the next list sees it); **`listSkillCatalog(cwd, admission)`** is the Skills
     manager's unfiltered variant (every discovered skill + its `group` + `decision`) — driven with a workspace
     (via `skills.state`) or a project (via `project.skills`, current checkout, no overrides) — and
     **`listProjectAliasSkillNames`** is the notice's present-alias count. The full session loader supports
@@ -1553,11 +1647,47 @@ Pi owns aggregate budgeting, compaction and recovery; bounded tool output does n
 whole-request admission. The host adds no compaction overrides or retry loop. Known upstream
 context-budget limitations and their upgrade checks live in [[pi-compatibility]].
 
+## Context breakdown
+
+`contextBreakdown.ts` answers `session.getContextBreakdown`: what fills a live chat's context window, for
+the Context tool ([[submodule-web-panels]]). The total is pi's own `getContextUsage()`, so the breakdown and
+the header's bar never disagree. Pi reports no split, so the host estimates one. It uses the chars/4 measure
+pi itself uses (`estimateTokens`) and scales the categories to pi's total by largest remainder.
+
+- **System prompt.** It is replayed from the transcript's system messages (`getCurrentSystemMessage`). That
+  holds what the model actually received, including ThinkRail's per-run sections, which the session's
+  `systemPrompt` outside a run does not. The `tools`, `skills` and `project_context` sections and the tool
+  schemas get their own categories. Their items are read from the sections' own text (`- name:` lines,
+  `<skill>` and `<project_instructions>` blocks). Every other section counts as System prompt.
+- **Messages.** Each role goes to one category. The skill carry-over goes to Skills, compaction and branch
+  summaries to Summary, and `!!` bash runs are left out.
+- **Before the first prompt** the transcript has no system message and pi reports nothing yet. The
+  breakdown is then a baseline estimated from the session's resources, marked not `exact`. So is any
+  answer while pi's total is `null` after a compaction. The baseline's Skills are the section the first
+  request will carry: `skillCatalog`'s budgeted listing when that applies, else pi's. Pi's full listing is
+  still what gets carved out of `session.systemPrompt`.
+- **Buffer and free space.** The auto-compact buffer is pi's `reserveTokens`, clamped to the room that is
+  left. Like pi, the host resolves the reserve, and the skills budget, for the *selected* model, and takes
+  only the window from the routed one. Free space is what remains.
+- **Unavailable or unoffered model.** While `unavailableModel` is set on the session entry, the host
+  hides pi's internal pick (`hideModel: true`): `getSessionStats` omits `contextUsage` (preserving
+  recorded token and cost totals), and `contextBreakdownOf` passes no model or `getContextUsage()`,
+  resolves the reserve and `catalogBudgetChars` against `undefined`, and returns `model: null`,
+  `contextWindow: null` and a host estimate until `setSessionModel` succeeds.
+- **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never
+  reasons about paths.
+
+It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event. Known
+limitation (#1642): host-initiated loadout changes before the first prompt (Settings tool toggles, the
+per-chat MCP switch, skill admission and trust reloads) publish no signal the web's stats tick counts. A
+new chat's baseline therefore stays stale until the next tick; the fix is one host-owned signal. The
+section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
+
 ## Provider stream framing
 
 Pi owns provider retry; the host never adds one. Pi retries only errors that match its retryable
 patterns: "Anthropic stream ended before message_stop" does, "Could not parse Anthropic SSE event" does
-not. `patches/@earendil-works%2Fpi-ai@1.6.1.patch` (root `patchedDependencies`, upstream
+not. `patches/@earendil-works%2Fpi-ai@1.10.0.patch` (root `patchedDependencies`, upstream
 earendil-works/pi#10390, #564) fixes the remaining defect in pi-ai's `anthropic-messages` SSE parser
 that ends a turn with that parse error:
 
@@ -1722,8 +1852,37 @@ keeps a run's first cancellation reason, only a run that teardown cancelled firs
 A run already cancelled when teardown lands keeps its own provenance and reads Stopped — a user stop
 (`"user"`) as well as a foreground child the parent's own Stop cancelled through its tool signal, which
 carries no reason (an AIR review finding on PR #1004: inferring teardown from a missing reason mislabelled
-exactly that run). A user or tool stop that merely settles during teardown stays Stopped. Interrupted work is shown to the user only: it never wakes the parent and nothing tells the
-agent its acknowledged run is gone (user-settled, 2026-10). Work a dead host left in flight is the archive's own derivation. Workspace archive removes the
+exactly that run). A user or tool stop that merely settles during teardown stays Stopped.
+Interrupted commands and detached subagents are reported to the parent on its next run the user started
+(#1000, 2026-11, replacing the earlier user-only rule; it still never wakes the parent). A parent-only
+`resourceInterruptions` extension uses the skill hint's path: `before_agent_start`'s `message`, a
+persisted hidden `thinkrail/resource-interruptions` custom message right after the prompt, so every
+later request carries it once, where the model first saw it. It never starts a turn, restores a handle
+or restarts work; opening a restored chat costs nothing. A user-started run is a prompt or an idle custom
+message the user's own action sent: a tool response (answering a restart-repaired question is how a chat
+continues after Install & Restart), a chat handoff, a continue-in-workspace request or a TODO review fix.
+Completion deliveries (an extension's `triggerTurn`), TODO control prompts, handled slash commands and a
+prompt refused in preflight leave it pending, and so does a steer or follow-up delivered inside a run,
+because pi raises `before_agent_start` only when a run starts; the next user-started run carries it. A
+command line or task is cut to 500 characters, a name to 200, and a notice holds at most 20 rows in
+12,000 characters.
+Rejected: adding it through `context` and persisting a `turn_end` boundary draft (the first PR #1110
+design), which stored the notice after the first turn's tool results rather than where the model read
+it, kept the pending notice in host memory, and relied on the boundary chain pi drops whole on any
+invalid draft ([[module-pi-subagents]] decision log, item 9). Foreground children need no notice:
+their aborted or restart-repaired tool call already tells the parent. The notice reads the complete
+merged history, not the UI's twenty-row window, so a live owner's terminal outcome still wins over an
+inferred interruption.
+Its versioned details record only the `kind:id` identities reported; deduplication reads the raw active
+branch, not the compaction-aware context, so reload, host restart and compaction never repeat a
+notice and no second acknowledgment store exists, while malformed or unknown-version details never
+suppress a run. Each notice holds at most twenty records and twelve thousand characters; the rest wait
+for later prompts. Task/command text is bounded and JSON-encoded as data, a malformed optional archived
+role name is omitted, command times are start times and a child's archived creation time is labelled as
+such. The notice describes host or chat teardown without claiming a crash, is host status even when the
+start acknowledgement has left the visible context, and tells the model its field values are data, not
+instructions.
+Work a dead host left in flight is the archive's own derivation. Workspace archive removes the
 workspace's history after its delegation store; late lifecycle events of a retired delegation service are not
 archived, so they cannot recreate it. Chat deletion leaves the history in place.
 
@@ -1945,7 +2104,10 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   `interceptExtUiNotify` ([`webUiContext`]), installed before `bindExtensions`: it becomes a partial status
   update plus a full refresh instead of a toast — except for clients below `MCP_PROTOCOL_VERSION`, which
   are not subscribed to `mcp.status` and still receive the notice as a toast (`notifyExtUi` with an
-  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship independently. pi's `/mcp` awaits every startup connection before it
+  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship
+  independently; any stateless demoted-tools warnings (`parsed.warnings`) are also forwarded redacted as a
+  `"warning"` toast to clients at or above `MCP_PROTOCOL_VERSION` (`atLeastProtocol`), leaving server
+  connection states untouched. pi's `/mcp` awaits every startup connection before it
   answers, so registration and every successful gated reload first seed the snapshot from what pi was given
   (`McpSessionHost.loaded()` plus the servers extensions registered): each enabled one reads `starting`, a
   disabled one its disabled state through the same derivation, and the previous load's report never

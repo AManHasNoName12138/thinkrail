@@ -34,6 +34,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   conversation asked of a chat — the client starts a new chat instead), **`CHAT_DELETING`** (a delete of
   this chat is running — wait for its `workspace.removed`, never start a sibling) and
   **`CHAT_DELETION_PENDING`** (a delete did not finish — offer Retry, nothing else),
+  **`WORKSPACE_REMOVING`** (a prompt, steer, follow-up or terminal write reached a workspace whose checkout
+  a `workspace.removeSettled` has staged — refused before dispatch, never queued, so the composer takes a
+  message back and a terminal says input is paused; input is accepted again if the removal restores the
+  checkout),
   `CONTINUATION_UNKNOWN` (`chat.continuationStatus` for an operation the host neither holds nor linked —
   a restart lost it mid-flight; the card offers Retry), `CONTINUATION_IN_FLIGHT` (`chat.continue` for
   another project while the chat is already being continued — the first gesture is never silently
@@ -45,7 +49,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
   rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
-  signal that stops the transcript dialog's polling. A known child whose first transcript file is not
+  signal that stops the transcript pane's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
   transport blips stay plain-`error` transients worth retrying — and the four `change.*` outcomes a
   reviewer's UI must distinguish:
@@ -67,8 +71,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
   ([[submodule-server-host]]), and the page treats it as an ordinary retryable failure — and **`GIT_TIMEOUT`**
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
-  code, so it needs no protocol bump. One code is named by the client and never sent by the host:
-  **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
+  code, so it needs no protocol bump. One code is only ever logged by the host, never sent:
+  **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
+  ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
+  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. One code is named by the client
+  and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
   `custom()` with this code so an extension can choose a supported dialog instead of treating absent
@@ -76,10 +83,21 @@ the palette ranks with — kept here so host-side search can rank with the same 
   error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
+  **`WsResponse.errorDetail`** (`WsErrorDetail`: a kebab-case `reason` plus optional string/number
+  `params`) sits beside `errorCode` so a client can word a host failure in its own language; `error`
+  keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
+  changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
+  (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
+  `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
+  analytics. The field is optional both ways — an older client ignores it and an older host never sends
+  it — so it needs no protocol bump.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
+  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
+  `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
@@ -117,9 +135,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the guards `isFontFamilyName`
+  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
@@ -178,8 +197,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -218,6 +238,40 @@ Nautilus 3.30–3.38's `x-special/nautilus-clipboard` header) allowed before the
 absolute paths count only with `barePaths`, for the text of a clipboard that also offers a file target
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
+
+## Repeat hint (v141)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (141) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
 
 ## Contents
 
@@ -295,7 +349,13 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
     - **What reopens this contract.** A delta-only representation, or a consumer that needs every
       event, must revisit it.
   - the cheap-win mirrors (declared in the Node-only `pi-coding-agent`): **`SessionStats`** + **`ContextUsage`**
-    (tokens/cost/context bar — display only) and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
+    (tokens/cost/context bar — display only); beside them ThinkRail's own **`ContextBreakdown`** (from
+    **`CONTEXT_BREAKDOWN_PROTOCOL_VERSION`** = v146, `session.getContextBreakdown`): a live chat's context by
+    **`ContextCategoryId`** (`system`, `tools`, `skills`, `projectContext`, `user`, `assistant`, `toolResults`,
+    `summary`), each with tokens, a count and its items (`{ label, tokens }`, the largest first), plus the
+    model, `contextWindow` (null when unknown), `usedTokens`, whether that total is pi's (`exact`), the
+    auto-compact reserve and threshold, and the free and buffer tokens the categories leave — display only,
+    computed by [[submodule-server-agent]]; and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
     and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
     `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
@@ -328,7 +388,7 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
     means this host process has not observed a settlement and the persisted transcript is authoritative.
     The optional **`queue`** (**`SessionQueueState`**: pi's pending `steering`/`followUp` texts plus
     `hasImages?: true`, the host's conservative aggregate over queued browser sends) rides a live summary
-    only when non-empty — the hydration seed for the client's pending strip, since `queue_update` fires only
+    only when non-empty — the hydration seed for the client's queue bubble, since `queue_update` fires only
     on changes and a client attaching mid-run would otherwise never learn of messages queued before it
     connected. The same aggregate enriches projected `queue_update` events; image bytes never ride this
     read-side queue state. At the normalized-state protocol, optional **`state`** carries the same exact
@@ -466,7 +526,17 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
-  never touches disk; `workspace.remove` stays the only teardown, one row at a time),
+  never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
+  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
+  removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
+  pull/merge request, and `movable`, `false` when git cannot move the checkout aside because it holds an
+  initialised submodule or is locked; each is `null` when the host could not answer, such as a review lookup with `gh`
+  missing or signed out) and **`workspace.removeSettled { id,
+  lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
+  "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review, with
+  **`SLOW_GIT_TIMEOUT_MS`** (the host's deadline for one slow git step, which `server/git` re-exports) and
+  **`SETTLED_REMOVAL_TIMEOUT_MS`** (the client's wait for one `removeSettled`, derived from it — the host
+  SPEC owns the count)),
   **`OpenBranchReview`** (the review reference for the active branch: PR vs MR + number, plus an optional
   **`state`** — `"open" | "merged" | "closed"`, absent on a pre-v78 host and read as open — and
   **`changedAt`**, the ms time the provider merged or closed it; v88 adds lookup-only **`details`** for an
@@ -501,7 +571,9 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   source and destination are on different file systems), and from **`FS_REVEAL_PROTOCOL_VERSION`** (v134)
   `fs.reveal` (`{ workspaceId, path }` → ack: the host's OS file manager opens with that worktree entry
   selected — on the host's machine, which a remote browser does not see; a client hides the action from
-  older hosts),
+  older hosts), and from **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v140) `fs.openExternally`
+  (`{ workspaceId, path }` → ack: the host's default application for that worktree file opens it in place,
+  again on the host's machine; a client hides the action from older hosts),
   the **Artifacts** tool's wire from the same version: `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.thinkrail/context`; agents write mockups to
   its **`WORKSPACE_MOCKUP_DIR`**, `.thinkrail/context/mockups`, the one name the host's mockup check and the
@@ -536,9 +608,10 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   hunk as **line spans on both sides**, never a patch or a `@@` header: two client diff engines split
   hunks differently, and the client must never dictate bytes) and **`ChangeReceipt`** (the answer to a
   `change.*` call *and* its undo token: `kind` revert/undo, the `before`/`after` hash+length+mode identity with
-  `null` meaning absent, and optional `trashed` — the absolute same-directory temporary claim path the
-  trash helper received for a whole-file removal; the file consequently has that temporary name in the
-  OS trash),
+  `null` meaning absent, and optional `trashed` — for a whole-file removal, the absolute path the trash
+  helper received, `<dir>/.thinkrail-revert-<ulid>/<name>`: the file under its own name inside a claim
+  folder that is removed afterwards, so it keeps its name in the OS trash and `dirname(trashed)` no
+  longer exists),
   `Git*`/diff types — incl. **`GitDiffScope`** (what the Changes
   panel is diffing: `branch` → the workspace's work since diverging from its diff base (the range starts at
   their merge-base, never the base's tip) / `uncommitted` → worktree vs `HEAD` /
@@ -581,7 +654,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   substantiate. No proxy port, PID, URL, status text, or diagnostics cross the wire. Only
   parseable safe versions, closed probe/failure reasons, and the current action appear where relevant.
   `configuring` covers both a reviewed CLI action and the coalesced candidate rebuild for the newest watched
-  artifact state; `configured` means the **current runtime for new work** applied that artifact.
+  artifact state, except that automatic rebuilds after a candidate failure keep `load-failed` until one
+  applies; `configured` means the **current runtime for new work** applied that artifact.
   `load-failed.configured` says whether the latest observed global state requested Central, so the client can
   offer the closed Retry/Disconnect actions without receiving an artifact path. Historical live sessions may
   retain an older runtime and are deliberately outside this status. **`JbcentralInstall`**
@@ -625,13 +699,19 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   is what lets a client tell "this host has no reviewer chat" from "this host is older" rather than inferring it;
   **`AppConfig`** (`{ theme, themeMode, systemThemePair?, analyticsEnabled, analyticsConsentConfirmed, terminalReplayKb,
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
-  fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
+  fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
-  pullRequestFilters }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
+  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`
+  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
+  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
+  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
+  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
+  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
@@ -670,6 +750,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
+  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
+  stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats;
   **`projectsFolder`** (default **`DEFAULT_PROJECTS_FOLDER`** = `~/thinkrail`, `isProjectsFolder`: at most 4096
   characters without NUL that, trimmed, is rooted — `~`, `~/…`, `/…`, a drive `C:\…` or a UNC `\\…` — so
   every consumer can resolve it; stored trimmed; on the wire from
@@ -677,7 +759,12 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   clones start in — a malformed update is refused with **`PROJECTS_FOLDER_INVALID`** — and
   **`projectsFolderNoticeShown`** (default `false`) is the host-owned marker that the first agent clone told the
   user about it: like `recentModels` it is absent from `AppConfigUpdate` (the agent's `open_project`, which
-  refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it); `agentReviewEnabled` (default `false`, on the
+  refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it);
+  **`worktreeDirectory`** (optional; `isWorktreeDirectory`: the same length and NUL rules, but absolute only —
+  `/…`, `C:\…` or `\\…`, no `~`; stored trimmed; cleared with `null`; unset is `<dataDir>/worktrees`; on the
+  wire from **`WORKTREE_DIRECTORY_PROTOCOL_VERSION`** = v145, and a malformed update is refused with
+  **`WORKTREE_DIRECTORY_INVALID`**) is the root new managed worktrees go into as `<root>/<project slug>/<branch>`
+  — it never moves existing worktrees ([[submodule-server-workspaces]]); `agentReviewEnabled` (default `false`, on the
   wire from `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` = v68) gates the worker's in-session `request_review`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
   (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from
@@ -836,7 +923,9 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   **layout preset DTO** — portable **`LayoutPreset`**, the bounded resource-free frame grammar synchronized
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121), but no workspace, file, diff, chat, document, terminal, preview,
+  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121, `context`
+  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146, `resources` — the Resources tool — from
+  `RESOURCES_TOOL_PROTOCOL_VERSION` = v147), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.
@@ -854,9 +943,13 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
   when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
   `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
-  desktop-only subscription seam, not host-wire state. The page-zoom bridge's one action
-  `request(action)` asks the native side to step (`in` / `out`) or reset its page zoom; it returns nothing
-  and the web keeps no zoom state. `NativePageZoomAction` is the one definition of the actions; the
+  desktop-only subscription seam, not host-wire state. The page-zoom bridge's action
+  `request(action, source?)` asks the native side to step (`in` / `out`) or reset its page zoom and returns
+  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `wheel` / `palette` / `settings`) says who asked.
+  `current()` is the last zoom the native side reported (`null` before the first report) and
+  `subscribe(listener)` reports each zoom it applies with its `NativePageZoomSource` (a request source,
+  `gesture` for a finished pinch, or `restore` for the remembered zoom re-applied on load). The web keeps no
+  zoom state of its own: it reads these. `NativePageZoomAction` is the one definition of the actions; the
   desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
   system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),
@@ -917,7 +1010,17 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v142,
+  **`TERMINAL_LINKS_PROTOCOL_VERSION`**; the terminal's Mod+click link lookup: `{ id, candidates }` — the PTY id
+  plus at most **`MAX_TERMINAL_PATH_CANDIDATES`** (64) path strings of at most **`MAX_TERMINAL_PATH_LENGTH`**
+  (4096) each, exactly as printed minus any `:line:col` — answers `{ targets }`, one **`TerminalPathTarget`** per
+  candidate in order: `{ kind: "file" | "dir", relPath }` (worktree-relative, POSIX) for an entry that exists
+  in the PTY's own workspace, else `{ kind: null, relPath: null }`. Which workspace owns a path is the same
+  answer `workspace.resolvePath` gives, so a path inside another open workspace, under `.git`, outside every
+  workspace, or reached through an escaping symlink is never confirmed and the answer cannot probe the rest of
+  the disk; the lookup never creates or provisions a workspace. An unknown id, or a PTY attached to another client
+  (the attachment `write` and `resize` require), is the same error, and a malformed
+  candidate list is rejected before any candidate is looked up) / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /
@@ -958,8 +1061,13 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   `baseUrl` with the models, or a closed `CustomEndpointProbeFailure` (`invalid-url`, `unauthorized`,
   `timeout`, `unreachable`, `not-openai` with an optional HTTP `status`, `no-models`) so the client
   localizes it. Saves take a `CustomEndpointDraft` (absent `id` = add; absent `apiKey` = keep, `""` =
-  clear). Every list/save/remove returns `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `hasApiKey` rather
-  than the key, models); a save or removal that changes `models.json` emits `provider.changed`) /
+  clear). From v138 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`), `CustomEndpointApi` is the closed choice
+  `openai-completions` / `openai-responses`: a draft's optional `api` selects the provider API; omission
+  preserves an existing API or defaults a new server to Chat Completions. Every list/save/remove returns
+  `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `api`, `hasApiKey` rather than the key, models); `api` is
+  optional only because older hosts omit it, meaning Chat Completions. Clients connected to an older
+  host omit the field and cannot select Responses. A save or removal that changes `models.json` emits
+  `provider.changed`) /
   **`model.clampThinking`** (pi's
   `clampThinkingLevel` for a `{model, level}` pair — the pre-session picker's effort adjustment, so no
   client re-derives pi's policy) / **`provider.status`**
@@ -1404,7 +1512,10 @@ contracts only.
   where a user-installed extension or `-builtin:mcp` owns MCP and management is read-only; pi settings
   are read even with no chat open (`by: "pi settings (-builtin:mcp)"` — Settings recognises that exact
   value to say which entry to remove, so it stays stable), a replacing extension is seen through a live
-  chat (`by` = its path).
+  chat (`by` = its path), and with pi's MCP client enabled but a live chat of the workspace still without
+  `/mcp` (started while it was off, not yet reloaded) `by` is the bare `"pi settings"` — also stable:
+  Settings recognises it as a transient state and re-reads until that chat reloads or goes away, when the
+  list turns writable without `handledElsewhere`.
 - `MCP_TOOL_GRANTS_PROTOCOL_VERSION` (84) adds the optional `McpServerSummary.alwaysAllowed`
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.
@@ -1595,7 +1706,7 @@ what they always did.
 
 ### Community catalog (Browse)
 
-`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Browse read and one field:
+`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Discover tab's catalog read and one field:
 
 - **`extensions.browse { force? }` → `ExtensionBrowseResult`** (`{ generatedAt, extensions:
   ExtensionBrowseEntry[] }`): the website's `catalog.json` ([[module-thinkrail-extensions]] § Catalog) as the

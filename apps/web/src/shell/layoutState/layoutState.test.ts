@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { layoutResourceIdentity } from "../../lib";
 import { useAppStore } from "../../store";
 import {
 	BUILTIN_LAYOUT_PRESETS,
@@ -21,6 +22,7 @@ import {
 	ensureWorkspaceLayoutState,
 	initializeLocalLayoutState,
 	localLayoutStorageKey,
+	PANEL_VIEW_MAX_CHARACTERS,
 	resetLayoutStateForTests,
 	setLayoutStateStablePreferencesForTests,
 	setLayoutStateStorageForTests,
@@ -76,6 +78,7 @@ function resetStore(): void {
 		panelsToRestore: [],
 		workspaceSelectionHistory: [],
 		toasts: [],
+		panelViewStatesByWorkspace: {},
 	});
 }
 
@@ -233,6 +236,8 @@ describe("frontend-local layout state", () => {
 			toolTab("files"),
 			toolTab("artifacts"),
 			toolTab("plan"),
+			toolTab("context"),
+			toolTab("resources"),
 			toolTab("review"),
 		]);
 		expect(first.bottom).toMatchObject({ visible: true, groups: [{ tabs: [] }] });
@@ -483,6 +488,40 @@ describe("frontend-local layout state", () => {
 		});
 	});
 
+	test("a persisted resource preview tab survives reload as the group's preview, without its display name", async () => {
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const initial = await ensureWorkspaceLayoutState("workspace");
+		if (initial.center.kind !== "group") throw new Error("expected a single center group");
+		const tab = {
+			kind: "resource",
+			id: "ws:resource:cmd",
+			name: "curl -H 'Authorization: Bearer SECRET-TOKEN' https://api.example",
+			sessionId: "parent",
+			resource: "command",
+			resourceId: "cmd",
+		} as const;
+		const opened = openCenterTab(initial, tab, initial.center.id, "preview");
+		if (!("document" in opened)) throw new Error(opened.reason);
+		await commitWorkspaceLayout("workspace", opened.document);
+		expect(
+			[...Array(local.length).keys()].map((index) => local.getItem(local.key(index) ?? "")).join(),
+		).not.toContain("SECRET-TOKEN");
+
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+
+		const restored = await ensureWorkspaceLayoutState("workspace");
+		expect(restored.center).toMatchObject({
+			kind: "group",
+			previewTabId: tab.id,
+			tabs: [{ ...tab, name: "" }],
+		});
+	});
+
 	test("a persisted extension tab survives reload with its params, even for an extension this build lacks", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();
@@ -561,6 +600,94 @@ describe("frontend-local layout state", () => {
 		},
 	);
 
+	test("an extension tab's saved view survives reload; a closed tab's, an oversized or a malformed one does not", async () => {
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const initial = await ensureWorkspaceLayoutState("workspace");
+		if (initial.center.kind !== "group") throw new Error("expected a single center group");
+		const hub = {
+			kind: "extension",
+			id: "ws:extension:hub",
+			name: "",
+			extension: "insights",
+			panel: "sessions",
+			titleKey: "common.retry",
+			params: {},
+		} as const;
+		const big = { ...hub, id: "ws:extension:big", params: { sessionId: "s1" } };
+		const first = openCenterTab(initial, hub, initial.center.id, "keep");
+		if (!("document" in first)) throw new Error(first.reason);
+		const second = openCenterTab(first.document, big, initial.center.id, "keep");
+		if (!("document" in second)) throw new Error(second.reason);
+		await commitWorkspaceLayout("workspace", second.document);
+		const hubKey = layoutResourceIdentity(hub);
+		const bigKey = layoutResourceIdentity(big);
+		const state = useAppStore.getState();
+		state.savePanelViewState("workspace", hubKey, { open: ["s1", "s2"], route: "s2" });
+		state.savePanelViewState("workspace", bigKey, { blob: "x".repeat(PANEL_VIEW_MAX_CHARACTERS) });
+		state.savePanelViewState("workspace", "gone", { stale: true });
+		await Bun.sleep(450);
+
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		await ensureWorkspaceLayoutState("workspace");
+		expect(useAppStore.getState().panelViewStatesByWorkspace.workspace).toEqual({
+			[hubKey]: { open: ["s1", "s2"], route: "s2" },
+		});
+
+		const key = localLayoutStorageKey(endpoint, "surface-a");
+		const stored = JSON.parse(local.getItem(key) ?? "{}") as Record<string, unknown>;
+		local.setItem(key, JSON.stringify({ ...stored, panelViewsByWorkspace: ["not", "a", "map"] }));
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const restored = await ensureWorkspaceLayoutState("workspace");
+		expect(restored.center.kind === "group" && restored.center.tabs.length).toBe(2);
+		expect(useAppStore.getState().panelViewStatesByWorkspace).toEqual({});
+	});
+
+	test("leaving the page writes a panel view still waiting for its coalesced save", async () => {
+		const page = new EventTarget();
+		const globals = globalThis as { window?: unknown };
+		const previous = globals.window;
+		globals.window = page;
+		try {
+			const local = new MemoryStorage();
+			const session = new MemoryStorage();
+			session.setItem("thinkrail:layout-surface-id", "surface-a");
+			setLayoutStateStorageForTests({ local, session }, endpoint);
+			const initial = await ensureWorkspaceLayoutState("workspace");
+			if (initial.center.kind !== "group") throw new Error("expected a single center group");
+			const hub = {
+				kind: "extension",
+				id: "ws:extension:hub",
+				name: "",
+				extension: "insights",
+				panel: "sessions",
+				titleKey: "common.retry",
+				params: {},
+			} as const;
+			const opened = openCenterTab(initial, hub, initial.center.id, "keep");
+			if (!("document" in opened)) throw new Error(opened.reason);
+			await commitWorkspaceLayout("workspace", opened.document);
+			useAppStore
+				.getState()
+				.savePanelViewState("workspace", layoutResourceIdentity(hub), { route: "s1" });
+			const key = localLayoutStorageKey(endpoint, "surface-a");
+			expect(local.getItem(key)).not.toContain("panelViewsByWorkspace");
+
+			page.dispatchEvent(new Event("pagehide"));
+
+			expect(local.getItem(key)).toContain('"route":"s1"');
+		} finally {
+			resetLayoutStateForTests();
+			globals.window = previous;
+		}
+	});
+
 	test("reload restores the same surface without another host read", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();
@@ -595,6 +722,53 @@ describe("frontend-local layout state", () => {
 		expect(restored.left.width).toBe(0.29);
 		expect(local.length).toBe(0);
 		expect(session.length).toBe(0);
+	});
+
+	test("panel views give way before the native cap: the active workspace's first, then none", async () => {
+		const stablePreferences = new MemoryStorage();
+		setLayoutStateStorageForTests(
+			{ local: new MemoryStorage(), session: new MemoryStorage() },
+			"http://127.0.0.1:4311",
+		);
+		setLayoutStateStablePreferencesForTests(stablePreferences);
+		const hub = {
+			kind: "extension",
+			id: "ws:extension:hub",
+			name: "",
+			extension: "insights",
+			panel: "sessions",
+			titleKey: "common.retry",
+			params: {},
+		} as const;
+		const workspaces = Array.from({ length: 20 }, (_, index) => `w${index}`);
+		for (const workspaceId of workspaces) {
+			const initial = await ensureWorkspaceLayoutState(workspaceId);
+			if (initial.center.kind !== "group") throw new Error("expected a single center group");
+			const opened = openCenterTab(initial, hub, initial.center.id, "keep");
+			if (!("document" in opened)) throw new Error(opened.reason);
+			await commitWorkspaceLayout(workspaceId, opened.document);
+			useAppStore.getState().savePanelViewState(workspaceId, layoutResourceIdentity(hub), {
+				blob: workspaceId.padEnd(PANEL_VIEW_MAX_CHARACTERS - 32, "x"),
+			});
+		}
+		const stored = () =>
+			JSON.parse(stablePreferences.getItem("workbench-layout") ?? "{}") as {
+				panelViewsByWorkspace?: Record<string, unknown>;
+				viewsByWorkspace?: Record<string, unknown>;
+			};
+		const toasts = useAppStore.getState().toasts.length;
+
+		useAppStore.setState({ activeWorkspaceId: "w3" });
+		const document = useAppStore.getState().layoutDocumentsByWorkspace.w3;
+		if (!document) throw new Error("missing w3");
+		await commitWorkspaceLayout("w3", resizeSideRegion(document, "left", 0.29));
+		expect(Object.keys(stored().panelViewsByWorkspace ?? {})).toEqual(["w3"]);
+		expect(Object.keys(stored().viewsByWorkspace ?? {})).toHaveLength(20);
+
+		useAppStore.setState({ activeWorkspaceId: null });
+		await commitWorkspaceLayout("w3", resizeSideRegion(document, "left", 0.3));
+		expect(stored().panelViewsByWorkspace).toBeUndefined();
+		expect(useAppStore.getState().toasts).toHaveLength(toasts);
 	});
 
 	test("oversized native documents fail visibly without a partial preference write", async () => {

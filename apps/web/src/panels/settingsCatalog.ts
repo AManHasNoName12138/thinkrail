@@ -15,15 +15,20 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import { useShallow } from "zustand/react/shallow";
+import { readNativePageZoomBridge } from "@/lib";
 import { SettingsSection, selectActiveWorkspace, useAppStore } from "@/store";
 import type { SettingsNavGroup } from "./settingsNav";
 
@@ -34,6 +39,7 @@ export interface SettingsCatalogContext {
 	readonly signedInProviders: boolean;
 	readonly voiceFiles: boolean;
 	readonly survey: boolean;
+	readonly pageZoom: boolean;
 }
 
 export function useSettingsCatalogContext(): SettingsCatalogContext {
@@ -48,6 +54,7 @@ export function useSettingsCatalogContext(): SettingsCatalogContext {
 				) ?? false,
 			voiceFiles: (s.speech?.diskBytes ?? 0) > 0,
 			survey: s.inAppSurvey !== null,
+			pageZoom: readNativePageZoomBridge() !== null,
 		})),
 	);
 }
@@ -261,9 +268,17 @@ export const SETTING = {
 		keywords: ["community", "catalog", "discover", "thinkrail extension", "install"],
 		requiresProtocolVersion: EXTENSION_BROWSE_PROTOCOL_VERSION,
 	},
+	extensionFiles: {
+		id: "extension-files",
+		section: SettingsSection.Extensions,
+		label: "settings.extensions.advanced.group",
+		description: "settings.extensions.advanced.description",
+		keywords: ["local file", "loose", "advanced", ".pi/extensions", "by hand"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
+	},
 	otherAgentSkills: {
 		id: "other-agent-skills",
-		section: SettingsSection.Extensions,
+		section: SettingsSection.Skills,
 		label: "settings.extensions.otherAgentSkills",
 		description: "settings.extensions.otherAgentSkillsDescription",
 		keywords: ["skills", "claude", "codex", "gemini", "copilot"],
@@ -271,10 +286,11 @@ export const SETTING = {
 	},
 	piBuiltins: {
 		id: "pi-builtins",
-		section: SettingsSection.Extensions,
-		label: "settings.extensions.group.builtin",
+		section: SettingsSection.Mcp,
+		label: "settings.mcpEngine.title",
 		description: "settings.catalog.piBuiltins.description",
-		keywords: ["mcp client", "tool search"],
+		keywords: ["mcp client", "tool search", "pi built-in", "builtin"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
 	},
 	mcpAdd: {
 		id: "mcp-add",
@@ -348,6 +364,21 @@ export const SETTING = {
 		label: "settings.appearance.contrastLevel",
 		keywords: ["high contrast", "accessibility", "theme"],
 	},
+	density: {
+		id: "density",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.density.label",
+		description: "settings.appearance.density.description",
+		keywords: ["density", "compact", "spacing", "row height", "dense", "roomy", "padding"],
+	},
+	interfaceZoom: {
+		id: "interface-zoom",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.zoom.label",
+		description: "settings.catalog.interfaceZoom.description",
+		keywords: ["zoom", "scale", "size", "bigger", "smaller", "ui scale"],
+		when: (context: SettingsCatalogContext) => context.pageZoom,
+	},
 	themeFolder: {
 		id: "theme-folder",
 		section: SettingsSection.Appearance,
@@ -393,6 +424,14 @@ export const SETTING = {
 		label: "settings.catalog.codeSize.label",
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
+	},
+	terminalSize: {
+		id: "terminal-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.terminalSize.label",
+		description: "settings.appearance.fonts.terminalSizeDescription",
+		keywords: ["font size", "pixels", "xterm"],
+		requiresProtocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	ligatures: {
 		id: "ligatures",
@@ -460,12 +499,34 @@ export const SETTING = {
 		description: "settings.chat.messageOrderDescription",
 		keywords: ["oldest first", "newest first"],
 	},
+	composerCollapse: {
+		id: "composer-collapse",
+		section: SettingsSection.Chat,
+		label: "settings.chat.composerCollapse",
+		description: "settings.chat.composerCollapseDescription",
+		keywords: ["message box", "island", "compact", "collapse"],
+	},
+	resourcesCardEdge: {
+		id: "resources-card-edge",
+		section: SettingsSection.Chat,
+		label: "settings.chat.resourcesCardEdge",
+		description: "settings.chat.resourcesCardEdgeDescription",
+		keywords: ["resources", "background", "header", "bottom", "pin", "docked"],
+	},
 	composerSize: {
 		id: "composer-size",
 		section: SettingsSection.Chat,
 		label: "settings.chat.composerSize",
 		description: "settings.chat.composerSizeDescription",
 		keywords: ["message box", "height"],
+	},
+	repeatHints: {
+		id: "repeat-hints",
+		section: SettingsSection.Chat,
+		label: "settings.chat.repeatHints",
+		description: "settings.chat.repeatHintsDescription",
+		keywords: ["skill", "template", "AGENTS.md", "repeated", "prompt"],
+		requiresProtocolVersion: REPEAT_HINT_PROTOCOL_VERSION,
 	},
 	questionPanelHeight: {
 		id: "question-panel-height",
@@ -577,6 +638,13 @@ export const SETTING = {
 		description: "settings.terminal.scrollback.description",
 		keywords: ["buffer", "replay"],
 	},
+	terminalCopyOnSelect: {
+		id: "terminal-copy-on-select",
+		section: SettingsSection.Terminal,
+		label: "settings.terminal.copyOnSelect.label",
+		description: "settings.terminal.copyOnSelect.description",
+		keywords: ["clipboard", "copy", "selection"],
+	},
 	windowsShell: {
 		id: "windows-shell",
 		section: SettingsSection.Terminal,
@@ -593,6 +661,14 @@ export const SETTING = {
 		description: "settings.workspaces.description",
 		keywords: ["idle", "settled", "shelf"],
 	},
+	settledRemoval: {
+		id: "settled-removal",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.removal.title",
+		description: "settings.workspaces.removal.description",
+		keywords: ["remove", "delete", "clean up", "settled", "worktree"],
+		requiresProtocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+	},
 	projectsFolder: {
 		id: "projects-folder",
 		section: SettingsSection.Workspaces,
@@ -600,6 +676,14 @@ export const SETTING = {
 		description: "settings.workspaces.projectsFolder.description",
 		keywords: ["clone", "new project", "directory", "path", "location"],
 		requiresProtocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION,
+	},
+	worktreeDirectory: {
+		id: "worktree-directory",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.worktreeDirectory.label",
+		description: "settings.workspaces.worktreeDirectory.description",
+		keywords: ["worktree", "directory", "folder", "path", "location", "checkout"],
+		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	},
 	githubCli: {
 		id: "github-cli",

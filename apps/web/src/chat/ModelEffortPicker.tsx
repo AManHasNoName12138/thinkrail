@@ -3,6 +3,7 @@ import {
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
 	RiArrowRightSLine as ChevronRight,
+	RiCpuLine as Chip,
 	RiFireLine as Fire,
 	RiFlashlightLine as Flash,
 	RiContrastDrop2Line as HalfDrop,
@@ -24,7 +25,7 @@ import {
 	type ThinkingLevel,
 	type WireModel,
 } from "@thinkrail/contracts";
-import { useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	Command,
@@ -42,12 +43,14 @@ import {
 	type CSSProperties,
 	forwardRef,
 	type KeyboardEvent,
+	useEffect,
 	useImperativeHandle,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import { ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
+import { CopyButton } from "./CopyButton";
+import { EffortRing, ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
 import {
 	CENTRAL_KIND_TAG,
 	COSTLY_LEVELS,
@@ -112,9 +115,24 @@ export interface ModelEffortPickerProps {
 	tabIndex?: number;
 	fitContainer?: boolean;
 	onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+	variant?: "pill" | "bubble";
+	testId?: string;
+	onOpenChange?: (open: boolean) => void;
 }
 
+const PILL_TRIGGER =
+	"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
+const BUBBLE_TRIGGER =
+	"flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
+
 const FIT_PADDING = 8;
+const DEFAULT_PAIR_ROW = "default:pair";
+
+function modelDescription(t: Translator, model: WireModel): string {
+	return [model.name, `${model.provider}/${model.id}`, describeAuth(t, model)]
+		.filter(Boolean)
+		.join("\n");
+}
 
 function rowKeywords(model: WireModel): string[] {
 	return [model.name, model.id, model.provider, ...model.thinkingLevels];
@@ -337,22 +355,67 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			tabIndex,
 			fitContainer = false,
 			onTriggerKeyDown,
+			variant = "pill",
+			testId = "model-selector",
+			onOpenChange,
 		},
 		handleRef,
 	) {
 		const t = useT();
 		const triggerRef = useRef<HTMLButtonElement>(null);
+		const [list, setList] = useState<HTMLDivElement | null>(null);
 		const [open, setOpen] = useState(false);
 		const [query, setQuery] = useState("");
 		const [showAll, setShowAll] = useState(false);
 		const [expansion, setExpansion] = useState<GroupExpansion>(() =>
 			initialGroupExpansion(null, []),
 		);
+		const listedCurrent =
+			current && !defaultOption?.active
+				? (models.find((model) => sameModel(model, current)) ?? null)
+				: null;
+		const shortlist = preferences.favorites.length > 0 || preferences.recents.length > 0;
+		const currentOutsideShortlist =
+			shortlist &&
+			listedCurrent !== null &&
+			!preferences.favorites.some((model) => sameModel(model, listedCurrent)) &&
+			!preferences.recents.some((model) => sameModel(model, listedCurrent));
+		const recents =
+			currentOutsideShortlist && listedCurrent
+				? [listedCurrent, ...preferences.recents]
+				: preferences.recents;
+		const currentSection = listedCurrent
+			? preferences.favorites.some((model) => sameModel(model, listedCurrent))
+				? "fav"
+				: recents.some((model) => sameModel(model, listedCurrent))
+					? "recent"
+					: "all"
+			: null;
+		const initialRow = defaultOption?.active
+			? DEFAULT_PAIR_ROW
+			: listedCurrent && currentSection
+				? rowValue(currentSection, listedCurrent)
+				: "";
+		useEffect(() => {
+			if (!list) return;
+			const observer = new ResizeObserver(() => {
+				const item = list.querySelector<HTMLElement>('[cmdk-item][aria-selected="true"]');
+				if (!item) return;
+				const viewport = list.getBoundingClientRect();
+				if (viewport.height === 0) return;
+				const bounds = item.getBoundingClientRect();
+				if (bounds.top < viewport.top) list.scrollTop -= viewport.top - bounds.top;
+				else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom;
+			});
+			observer.observe(list);
+			return () => observer.disconnect();
+		}, [list]);
 
 		const openWith = (next: string) => {
 			setQuery(next);
 			setExpansion(initialGroupExpansion(current, preferences.favorites));
 			setOpen(true);
+			onOpenChange?.(true);
 			onRefresh(false);
 		};
 
@@ -363,12 +426,12 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 
 		const close = () => {
 			setOpen(false);
+			onOpenChange?.(false);
 			setQuery("");
 			setShowAll(false);
 		};
 
 		const providers = useMemo(() => groupByProvider(t, models).map((g) => g.provider), [t, models]);
-		const shortlist = preferences.favorites.length > 0 || preferences.recents.length > 0;
 		const folded = shortlist && !showAll && query.trim() === "";
 		const searching = query !== "";
 		const groups = pickerGroups(t, models, {
@@ -406,48 +469,62 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					data-testid="model-option"
 					data-model-id={model.id}
 					data-provider={model.provider}
-					title={describeAuth(t, model) ?? undefined}
+					title={modelDescription(t, model)}
 					onSelect={() => pickModel(model)}
 					className={cn(
-						"group/row items-start gap-8 py-4",
+						"group/row min-h-panel-two-line-row gap-8",
 						grouped && GROUPED_ROW,
 						isCurrent && "bg-primary-subtle data-[selected=true]:bg-primary-subtle",
 					)}
 				>
-					{grouped ? null : (
-						<ProviderGlyph provider={model.provider} className="mt-2 text-text-muted" />
-					)}
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span className="truncate">{model.name}</span>
-						<RowMeta model={model} withProvider={!grouped} />
-					</span>
-					{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
-					{preferences.supported ? (
-						<IconButton
-							icon={favorite ? StarFill : StarLine}
-							size="s"
-							data-testid="model-favorite-toggle"
-							data-hint-reveal
-							data-favorite={favorite}
-							label={
-								favorite
-									? t("chat.modelPicker.unpin", { model: model.name })
-									: t("chat.modelPicker.pin", { model: model.name })
-							}
-							aria-pressed={favorite}
-							selected={favorite}
-							tone={favorite ? "warning" : undefined}
-							onClick={(event) => {
-								event.stopPropagation();
-								preferences.toggleFavorite(model);
+					<span className="flex min-w-0 flex-1 items-start gap-8">
+						{grouped ? null : (
+							<ProviderGlyph provider={model.provider} className="mt-2 text-text-muted" />
+						)}
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span data-testid="model-option-name" className="truncate">
+								{model.name}
+							</span>
+							<RowMeta model={model} withProvider={!grouped} />
+						</span>
+						{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
+						<CopyButton
+							getText={() => model.id}
+							label={t("chat.modelPicker.copyModelId", { id: model.id })}
+							onMouseDown={(event) => event.preventDefault()}
+							onClick={(event) => event.stopPropagation()}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" || event.key === " ") event.stopPropagation();
 							}}
-							className={cn(
-								"mt-2 shrink-0",
-								!favorite &&
-									"opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100",
-							)}
+							className="mt-2 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100 pointer-coarse:hidden pointer-coarse:group-data-[selected=true]/row:inline-flex"
 						/>
-					) : null}
+						{preferences.supported ? (
+							<IconButton
+								icon={favorite ? StarFill : StarLine}
+								size="s"
+								data-testid="model-favorite-toggle"
+								data-hint-reveal
+								data-favorite={favorite}
+								label={
+									favorite
+										? t("chat.modelPicker.unpin", { model: model.name })
+										: t("chat.modelPicker.pin", { model: model.name })
+								}
+								aria-pressed={favorite}
+								selected={favorite}
+								tone={favorite ? "warning" : undefined}
+								onClick={(event) => {
+									event.stopPropagation();
+									preferences.toggleFavorite(model);
+								}}
+								className={cn(
+									"mt-2 shrink-0",
+									!favorite &&
+										"opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100",
+								)}
+							/>
+						) : null}
+					</span>
 				</CommandItem>
 			);
 		};
@@ -459,7 +536,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 				data-provider={group.provider}
 				aria-expanded={group.expanded}
 				onSelect={() => setExpansion((prev) => toggleGroup(prev, group.provider, searching))}
-				className="gap-8 py-8"
+				className="gap-8"
 			>
 				<ProviderGlyph provider={group.provider} className="text-text-muted" />
 				<span className="min-w-0 flex-1 truncate tr-text-emphasis">{group.provider}</span>
@@ -487,67 +564,91 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		const pillModel = defaultOption?.active ? (following?.model ?? null) : current;
 		const pillLevel = following?.thinkingLevel ?? level;
 
-		return (
-			<Popover open={open} onOpenChange={(next) => (next ? openWith("") : close())}>
-				<PopoverTrigger
-					ref={triggerRef}
-					data-testid="model-selector"
-					data-open={open}
-					tabIndex={tabIndex}
-					onKeyDown={(event) => {
-						if (!isImeComposing(event.nativeEvent)) onTriggerKeyDown?.(event);
-					}}
-					className={cn(
-						"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected",
-						className,
-					)}
-				>
-					<ModelEffortPill
-						icon={
-							defaultOption?.active ? (
-								<Sparkles className="size-14 shrink-0 text-text-muted" />
-							) : pillModel ? (
-								<ProviderGlyph provider={pillModel.provider} className="size-14 text-text-muted" />
-							) : null
-						}
-						name={
-							defaultOption?.active
-								? t("common.default")
-								: (pillModel?.name ?? t("chat.modelPicker.selectModel"))
-						}
-						detail={defaultOption?.active ? pillModel?.name : undefined}
+		const pillIcon = defaultOption?.active ? (
+			<Sparkles className="size-14 shrink-0 text-text-muted" />
+		) : pillModel ? (
+			<ProviderGlyph provider={pillModel.provider} className="size-14 text-text-muted" />
+		) : null;
+		const pillName = defaultOption?.active
+			? t("common.default")
+			: (pillModel?.name ?? t("chat.modelPicker.selectModel"));
+		const bubble = variant === "bubble";
+		const bubbleLabel = pillModel
+			? t("chat.modelPicker.bubbleLabel", {
+					model: pillModel.name,
+					level: t(LEVEL_LABEL[pillLevel]),
+				})
+			: pillName;
+		const trigger = (
+			<PopoverTrigger
+				ref={triggerRef}
+				data-testid={testId}
+				data-open={open}
+				data-variant={variant}
+				aria-label={bubble ? bubbleLabel : undefined}
+				tabIndex={tabIndex}
+				onKeyDown={(event) => {
+					if (!isImeComposing(event.nativeEvent)) onTriggerKeyDown?.(event);
+				}}
+				className={cn(bubble ? BUBBLE_TRIGGER : PILL_TRIGGER, className)}
+			>
+				{bubble ? (
+					<EffortRing
 						level={pillModel ? pillLevel : undefined}
 						levels={pillModel?.thinkingLevels ?? []}
-						levelTestId="thinking-selector"
-					/>
-					{pillModel && hasKindGlyph(pillModel) ? (
-						<IconTooltip label={describeAuth(t, pillModel)} wrapTrigger>
-							<KindGlyph model={pillModel} className="text-text-muted" />
-						</IconTooltip>
-					) : null}
-					<ChevronDown className="size-14 shrink-0 text-text-muted" />
-				</PopoverTrigger>
+						className="size-full"
+					>
+						{pillIcon ?? <Chip className="size-14 shrink-0 text-text-muted" />}
+					</EffortRing>
+				) : (
+					<>
+						<ModelEffortPill
+							icon={pillIcon}
+							name={pillName}
+							detail={defaultOption?.active ? pillModel?.name : undefined}
+							level={pillModel ? pillLevel : undefined}
+							levels={pillModel?.thinkingLevels ?? []}
+							levelTestId="thinking-selector"
+						/>
+						{pillModel && hasKindGlyph(pillModel) ? (
+							<IconTooltip label={describeAuth(t, pillModel)} wrapTrigger>
+								<KindGlyph model={pillModel} className="text-text-muted" />
+							</IconTooltip>
+						) : null}
+						<ChevronDown className="size-14 shrink-0 text-text-muted" />
+					</>
+				)}
+			</PopoverTrigger>
+		);
+
+		return (
+			<Popover open={open} onOpenChange={(next) => (next ? openWith("") : close())}>
+				{bubble ? (
+					<IconTooltip label={bubbleLabel} wrapTrigger>
+						{trigger}
+					</IconTooltip>
+				) : (
+					trigger
+				)}
 				<PopoverContent
 					align="start"
 					container={container}
-					{...(fitContainer && container
-						? { collisionBoundary: container, collisionPadding: FIT_PADDING }
-						: {})}
-					className={cn(
-						"flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-16px))] flex-col p-0",
-						fitContainer && "max-w-[var(--radix-popover-content-available-width)]",
-					)}
+					{...(container ? { collisionBoundary: container } : {})}
+					{...(fitContainer ? { collisionPadding: FIT_PADDING } : {})}
+					className="flex w-416 flex-col p-0"
 				>
 					<Command
-						className="min-h-0 flex-1 bg-transparent"
+						label={t("chat.modelPicker.searchWithLevel")}
+						className="min-h-[calc(var(--space-32)+1px+var(--space-8)+var(--menu-row-height)+var(--panel-two-line-row-height))] flex-1 bg-transparent"
 						filter={pickerFilter(groups, groupRow)}
+						defaultValue={query === "" ? initialRow : ""}
 					>
 						<CommandInput
 							placeholder={t("chat.modelPicker.searchWithLevel")}
 							value={query}
 							onValueChange={setQuery}
 						/>
-						<CommandList className="max-h-340 min-h-0 flex-1">
+						<CommandList ref={setList} className="max-h-320 min-h-0 flex-1">
 							{emptyState === "no-match" ? (
 								<CommandEmpty>{t("chat.modelPicker.noMatch")}</CommandEmpty>
 							) : null}
@@ -559,7 +660,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 							{defaultOption ? (
 								<CommandGroup>
 									<CommandItem
-										value="default:pair"
+										value={DEFAULT_PAIR_ROW}
 										keywords={["default"]}
 										data-testid="model-option-default"
 										onSelect={() => {
@@ -567,26 +668,28 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 											close();
 										}}
 										className={cn(
-											"items-start gap-8 py-4",
+											"min-h-panel-two-line-row gap-8",
 											defaultOption.active &&
 												"bg-primary-subtle data-[selected=true]:bg-primary-subtle",
 										)}
 									>
-										<Sparkles className="mt-2 size-16 shrink-0 text-text-muted" />
-										<span className="flex min-w-0 flex-1 flex-col">
-											<span>{t("common.default")}</span>
-											<span className="truncate text-text-muted tr-text-metadata">
-												{defaultOption.resolved?.model
-													? t("chat.modelPicker.followsDefaultPair", {
-															model: defaultOption.resolved.model.name,
-															level: defaultOption.resolved.thinkingLevel,
-														})
-													: t("chat.modelPicker.followsDefault")}
+										<span className="flex min-w-0 flex-1 items-start gap-8">
+											<Sparkles className="mt-2 size-16 shrink-0 text-text-muted" />
+											<span className="flex min-w-0 flex-1 flex-col">
+												<span>{t("common.default")}</span>
+												<span className="truncate text-text-muted tr-text-metadata">
+													{defaultOption.resolved?.model
+														? t("chat.modelPicker.followsDefaultPair", {
+																model: defaultOption.resolved.model.name,
+																level: defaultOption.resolved.thinkingLevel,
+															})
+														: t("chat.modelPicker.followsDefault")}
+												</span>
 											</span>
+											{defaultOption.active ? (
+												<Check className="mt-2 size-14 shrink-0 text-primary" />
+											) : null}
 										</span>
-										{defaultOption.active ? (
-											<Check className="mt-2 size-14 shrink-0 text-primary" />
-										) : null}
 									</CommandItem>
 								</CommandGroup>
 							) : null}
@@ -595,9 +698,9 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 									{preferences.favorites.map((m) => renderModel(m, "fav"))}
 								</CommandGroup>
 							) : null}
-							{preferences.recents.length > 0 ? (
+							{recents.length > 0 ? (
 								<CommandGroup heading={t("chat.modelPicker.recent")}>
-									{preferences.recents.map((m) => renderModel(m, "recent"))}
+									{recents.map((m) => renderModel(m, "recent"))}
 								</CommandGroup>
 							) : null}
 							{folded ? (
@@ -606,13 +709,15 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 										value="all:models"
 										data-testid="model-show-all"
 										onSelect={() => setShowAll(true)}
-										className="items-start gap-8 py-4 text-text-muted"
+										className="min-h-panel-two-line-row gap-8 text-text-muted"
 									>
-										<ChevronRight className="mt-2 size-16 shrink-0" />
-										<span className="flex min-w-0 flex-1 flex-col">
-											<span>{t("chat.modelPicker.allModels")}</span>
-											<span className="truncate tr-text-metadata">
-												{providers.join(" · ")} · {models.length}
+										<span className="flex min-w-0 flex-1 items-start gap-8">
+											<ChevronRight className="mt-2 size-16 shrink-0" />
+											<span className="flex min-w-0 flex-1 flex-col">
+												<span>{t("chat.modelPicker.allModels")}</span>
+												<span className="truncate tr-text-metadata">
+													{providers.join(" · ")} · {models.length}
+												</span>
 											</span>
 										</span>
 									</CommandItem>

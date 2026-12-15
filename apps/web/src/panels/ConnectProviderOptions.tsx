@@ -7,6 +7,7 @@ import type { DetectedAccount, DetectedAccountSource, ProviderStatus } from "@th
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { type ComponentProps, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@/store";
@@ -190,7 +191,7 @@ export function ConnectProviderOptions({
 						}
 						aria-label={t("panels.connectProvider.searchLabel")}
 						data-testid="connect-provider-search"
-						className="h-32 w-full rounded-sm border border-control-border-default bg-control-bg pl-24 pr-8 tr-text-ui text-text-default placeholder:text-text-muted transition-colors focus:border-control-border-active focus-visible:focus-ring"
+						className={inputClass("l", "w-full pl-24")}
 					/>
 				</div>
 				<div
@@ -228,11 +229,8 @@ function JetBrainsAiRow(props: ComponentProps<typeof JetBrainsAiCard>) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
 	return (
-		<div
-			data-testid="jetbrains-ai-row"
-			className="flex flex-col border-border-muted border-b py-12"
-		>
-			<div className="flex items-center gap-8">
+		<div data-testid="jetbrains-ai-row" className="flex flex-col border-border-muted border-b">
+			<div className="flex min-h-settings-list-row items-center gap-8">
 				<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">
 					{t("settings.jbcentral.title")}
 				</span>
@@ -247,7 +245,7 @@ function JetBrainsAiRow(props: ComponentProps<typeof JetBrainsAiCard>) {
 				</Button>
 			</div>
 			{open ? (
-				<div className="pt-12">
+				<div className="pb-12">
 					<JetBrainsAiCard {...props} />
 				</div>
 			) : null}
@@ -271,7 +269,7 @@ function DetectedChoiceButton({
 			data-provider={provider.id}
 			disabled={busy}
 			onClick={onPick}
-			className="flex min-w-0 items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-container-workspace-bg p-12 text-left transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring disabled:opacity-50"
+			className="flex min-w-0 items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-container-workspace-bg p-12 text-left transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_span]:border-control-disabled-border disabled:[&_svg]:text-inherit"
 		>
 			<LogIn className="mt-2 size-16 shrink-0 text-primary" />
 			<span className="flex min-w-0 flex-1 flex-col gap-2">

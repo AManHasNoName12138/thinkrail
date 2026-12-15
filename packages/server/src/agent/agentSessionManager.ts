@@ -22,6 +22,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentSettlement,
+	ContextBreakdown,
 	ImageContent,
 	Model,
 	QueuedMessageContent,
@@ -48,6 +49,7 @@ import type {
 import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
+	isSessionWorking,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
@@ -91,7 +93,12 @@ import {
 	shouldWarnAnthropicExtraUsage,
 } from "./anthropicExtraUsage";
 import { applyCacheWarmingDefault } from "./cacheWarming";
-import { archiveCommandHistory, publishSessionResourcesChanged } from "./chatResources";
+import {
+	archiveCommandHistory,
+	interruptedSessionResources,
+	publishSessionResourcesChanged,
+} from "./chatResources";
+import { contextBreakdownOf } from "./contextBreakdown";
 import {
 	disposeSessionChildren,
 	hasLiveSessionChildren,
@@ -100,6 +107,7 @@ import {
 	stopSessionChildren,
 	subagentsFor,
 } from "./delegation";
+import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
 import {
 	buildResourceLoader,
 	disabledExtensions,
@@ -142,10 +150,11 @@ import {
 } from "./piRuntime";
 import { catalogProviderAuth } from "./providerAuth";
 import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
+import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
-import { deriveSessionState } from "./sessionState";
+import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {
 	assessRespondability,
@@ -221,10 +230,11 @@ interface Entry {
 	toolResponseWaiters: ToolResponseWaiters;
 	mcpHost: McpSessionHost;
 	extraUsageWarned: boolean;
-	unavailableSavedModel: SavedModelRef | undefined;
+	unavailableModel: UnavailableModel | undefined;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
+type UnavailableModel = SavedModelRef | "unoffered";
 
 const sessions = new Map<string, Entry>();
 let sessionLifecycleGeneration = 0;
@@ -280,6 +290,7 @@ function trackSessionPreparation<T>(
 let sessionMetadataRoot: string | null = null;
 let sessionLifecycle: SessionLifecycle | null = null;
 let sessionReceipts: SessionReceipts | null | undefined;
+const diskSessionCache = new DiskSessionCache();
 
 function loadedSessionMetadata<T>(load: SessionMetadataLoad<T>): T | null {
 	if (load.kind === "loaded") return load.value;
@@ -295,6 +306,7 @@ function loadedSessionMetadata<T>(load: SessionMetadataLoad<T>): T | null {
 function ensureSessionMetadata(): void {
 	const root = dataDir();
 	if (sessionMetadataRoot === root && sessionLifecycle) return;
+	diskSessionCache.clear();
 	const loadedLifecycle = loadedSessionMetadata(loadSessionLifecycle());
 	const loadedReceipts = loadedSessionMetadata(loadSessionReceipts());
 	sessionMetadataRoot = root;
@@ -533,22 +545,41 @@ export function scheduleSessionStatePublish(sessionId: string): void {
 function diskStateRecord(
 	sessionId: string,
 	workspace: { id: string; projectId: string },
-	manager: SessionManager,
+	snapshot: DiskSessionSnapshot,
 	legacy = false,
 ): SessionStateRecord {
 	return {
 		sessionId,
 		workspaceId: workspace.id,
 		projectId: workspace.projectId,
-		state: stateFromDisk(sessionId, manager, legacy),
-		title: displayedSessionTitle(manager.getSessionName()),
-		...firstPromptOf(manager.getEntries()),
+		state: stateFromDisk(sessionId, snapshot, legacy),
+		title: snapshot.title,
+		...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
 	};
 }
 
-function stateFromDisk(sessionId: string, manager: SessionManager, legacy = false): SessionState {
+function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
+	const branch = manager.getBranch();
+	const last = branch.at(-1);
+	return {
+		entries: diskStateEntries(branch),
+		title: displayedSessionTitle(manager.getSessionName()),
+		...firstPromptOf(manager.getEntries()),
+		lastActivityAt: last ? Date.parse(last.timestamp) || 0 : 0,
+	};
+}
+
+function readDiskSnapshot(path: string): DiskSessionSnapshot {
+	return diskSessionCache.read(path, () => diskSnapshot(SessionManager.open(path)));
+}
+
+function stateFromDisk(
+	sessionId: string,
+	snapshot: DiskSessionSnapshot,
+	legacy = false,
+): SessionState {
 	return deriveSessionState({
-		entries: manager.getBranch(),
+		entries: snapshot.entries,
 		isStreaming: false,
 		pendingMessageCount: 0,
 		backgroundWorkActive: false,
@@ -565,6 +596,18 @@ function stateFromDisk(sessionId: string, manager: SessionManager, legacy = fals
 
 export function getSessionState(sessionId: string): SessionState {
 	return stateFromEntry(mustGetEntry(sessionId));
+}
+
+export function hasBusySession(workspaceId: string): boolean {
+	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
+	for (const [sessionId, entry] of sessions) {
+		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
+		if (entry.manualCompactionInProgress || entry.piCompactionInProgress) return true;
+		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
+		const state = stateFromEntry(entry);
+		if (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0) return true;
+	}
+	return false;
 }
 
 function stateRecordForEntry(entry: Entry): SessionStateRecord {
@@ -1114,10 +1157,13 @@ function admitRun(entry: Entry): void {
 	if (entry.reloadRunning) {
 		throw new Error("The chat is reloading its resources — try again in a moment.");
 	}
-	const saved = entry.unavailableSavedModel;
-	if (saved) {
+	const unavailable = entry.unavailableModel;
+	if (unavailable === "unoffered") {
+		throw new Error("No model is selected for this chat. Choose a model to continue.");
+	}
+	if (unavailable) {
 		throw new Error(
-			`The chat's saved model ${saved.provider}/${saved.id} is unavailable. Choose a model to continue.`,
+			`The chat's saved model ${unavailable.provider}/${unavailable.id} is unavailable. Choose a model to continue.`,
 		);
 	}
 }
@@ -1290,7 +1336,7 @@ async function prepareSessionEntry(
 		toolResponseWaiters,
 		mcpHost,
 		extraUsageWarned: false,
-		unavailableSavedModel: undefined,
+		unavailableModel: undefined,
 	};
 	entry.commandHistory = archiveCommandHistory(
 		workspaceId,
@@ -1439,7 +1485,7 @@ async function registerSession(
 	mcpHost: McpSessionHost,
 	lifecycleToken: WorkspaceLifecycleToken,
 	announceCreation = false,
-	unavailableSavedModel?: SavedModelRef,
+	unavailableModel?: UnavailableModel,
 ): Promise<CreateSessionResult> {
 	const prepared = await prepareSessionEntry(
 		session,
@@ -1457,7 +1503,7 @@ async function registerSession(
 		abandonPreparedEntry(prepared.entry);
 		throw new Error(`Workspace is unavailable: ${workspaceId}`);
 	}
-	prepared.entry.unavailableSavedModel = unavailableSavedModel;
+	prepared.entry.unavailableModel = unavailableModel;
 	prepared.entry.registered = true;
 	sessions.set(session.sessionId, prepared.entry);
 	if (preparingEntries.get(session.sessionId) === prepared.entry)
@@ -1479,7 +1525,7 @@ async function registerSession(
 	void warnAnthropicExtraUsage(prepared.entry);
 	if (session.settingsManager.isProjectTrusted() !== piResourceTrustFor(workspaceId))
 		await requestSessionReload(session.sessionId);
-	return prepared.result;
+	return unavailableModel ? { ...prepared.result, model: null } : prepared.result;
 }
 
 export async function createSession(input: CreateSessionInput): Promise<CreateSessionResult> {
@@ -1604,6 +1650,9 @@ async function createParentSessionInternal(
 				[
 					subagents.extension,
 					createBackgroundCommandsExtension({ service: commands }),
+					resourceInterruptionExtension(() =>
+						interruptedSessionResources(workspaceId, sessionId, commands),
+					),
 					...mcpHost.extensions,
 					extraUsageModelSelectExtension(sessionId),
 					withoutSpecRule(workspaceId),
@@ -1612,6 +1661,14 @@ async function createParentSessionInternal(
 			),
 		});
 		session = result.session;
+		const chosenByPi = agentOptions.model ? undefined : session.model;
+		const unavailableModel: UnavailableModel | undefined =
+			unavailableSavedModel ??
+			(chosenByPi &&
+			generation.runtime.getModel(chosenByPi.provider, chosenByPi.id) &&
+			!settledAvailableModels(generation.runtime).some((model) => sameModel(model, chosenByPi))
+				? "unoffered"
+				: undefined);
 		return await registerSession(
 			session,
 			workspaceId,
@@ -1622,7 +1679,7 @@ async function createParentSessionInternal(
 			mcpHost,
 			lifecycleToken,
 			announceCreation,
-			unavailableSavedModel,
+			unavailableModel,
 		);
 	} catch (error) {
 		if (sessions.get(sessionId)?.commands === commands) {
@@ -1684,7 +1741,7 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 		title: displayedSessionTitle(session.sessionName),
 		...entryFirstPrompt(entry),
 		model:
-			session.model && !entry.unavailableSavedModel
+			session.model && !entry.unavailableModel
 				? sessionWireModel(session.model, entry.generation)
 				: null,
 		thinkingLevel: session.thinkingLevel,
@@ -1795,6 +1852,10 @@ async function listSessionInfosStrict(
 		return !listed || listed.id !== file.identity.id || listed.cwd !== file.identity.cwd;
 	});
 	if (omitted) throw new Error(`Session transcript could not be listed: ${omitted.path}`);
+	diskSessionCache.retainDirectory(
+		defaultSessionDirectory(cwd),
+		new Set(infos.map((info) => resolve(info.path))),
+	);
 	return infos;
 }
 
@@ -1816,19 +1877,19 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 				info.cwd === cwd && !liveIds.has(info.id) && !isSessionDeleted(info.id, workspaceId),
 		)
 		.map((info) => {
-			const manager = SessionManager.open(info.path);
+			const snapshot = readDiskSnapshot(info.path);
 			return {
 				sessionId: info.id,
 				workspaceId,
 				title: displayedSessionTitle(info.name),
-				...firstPromptOf(manager.getEntries()),
+				...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
 				model: null,
 				thinkingLevel: "medium",
 				isStreaming: false,
 				messageCount: info.messageCount,
 				updatedAt: info.modified.getTime(),
 				live: false,
-				state: stateFromDisk(info.id, manager),
+				state: stateFromDisk(info.id, snapshot),
 			};
 		});
 	return [...live, ...disk];
@@ -1855,7 +1916,7 @@ async function listBaselineSessionInfos(cwd: string): Promise<SessionInfo[]> {
 
 interface CollectedSessionState {
 	record: SessionStateRecord;
-	branch: () => readonly SessionEntry[];
+	lastActivityAt: () => number;
 	publish: () => SessionStateRecord;
 }
 
@@ -1893,7 +1954,10 @@ async function collectSessionStateSources(
 				title: entryTitle(entry),
 				...entryFirstPrompt(entry),
 			},
-			branch: () => entry.session.sessionManager.getBranch(),
+			lastActivityAt: () => {
+				const last = entry.session.sessionManager.getBranch().at(-1);
+				return last ? Date.parse(last.timestamp) || 0 : 0;
+			},
 			publish: () => {
 				publishEntryState(entry);
 				return stateRecordForEntry(entry);
@@ -1909,16 +1973,15 @@ async function collectSessionStateSources(
 			) {
 				continue;
 			}
-			const manager = SessionManager.open(info.path);
-			const record = diskStateRecord(info.id, workspace, manager, baseline);
+			const snapshot = readDiskSnapshot(info.path);
+			const record = diskStateRecord(info.id, workspace, snapshot, baseline);
 			records.push({
 				record,
-				branch: () => manager.getBranch(),
+				lastActivityAt: () => snapshot.lastActivityAt,
 				publish: () => {
 					const current = {
 						...record,
-						state: stateFromDisk(info.id, manager),
-						title: displayedSessionTitle(manager.getSessionName()),
+						state: stateFromDisk(info.id, snapshot),
 					};
 					publishState(current);
 					return current;
@@ -1927,11 +1990,6 @@ async function collectSessionStateSources(
 		}
 	}
 	return records;
-}
-
-function lastActivityAt(source: CollectedSessionState): number {
-	const last = source.branch().at(-1);
-	return last ? Date.parse(last.timestamp) || 0 : 0;
 }
 
 function initializedReceipts(): SessionReceipts {
@@ -1946,7 +2004,7 @@ export async function markWorkspaceUnread(
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
 	const ranked = sources
-		.map((source) => ({ source, at: lastActivityAt(source) }))
+		.map((source) => ({ source, at: source.lastActivityAt() }))
 		.sort((a, b) => b.at - a.at);
 	for (const { source } of ranked) {
 		if (!canMarkCompletionUnread(source.record.state)) continue;
@@ -2082,7 +2140,9 @@ export function renameSession(
 		publish({ sessionId, event: { type: "session_info_changed", name: normalized } }, workspaceId);
 		const projectId = resolveProjectId(workspaceId);
 		if (projectId)
-			publishState(diskStateRecord(sessionId, { id: workspaceId, projectId }, manager));
+			publishState(
+				diskStateRecord(sessionId, { id: workspaceId, projectId }, diskSnapshot(manager)),
+			);
 		return true;
 	});
 }
@@ -2351,6 +2411,16 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	if (entry.unavailableModel) {
+		if (entry.reloadRunning) {
+			throw new Error("The chat is reloading its resources — try again in a moment.");
+		}
+		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
+			triggerTurn: false,
+		});
+		publishEntryState(entry);
+		return;
+	}
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
@@ -2786,7 +2856,7 @@ export async function setSessionModel(sessionId: string, model: WireModel): Prom
 	return serializeModelWrite(entry, async () => {
 		const resolved = resolveWireModel(entry.generation.runtime, model);
 		await entry.session.setModel(resolved);
-		entry.unavailableSavedModel = undefined;
+		entry.unavailableModel = undefined;
 		return sessionWireModel(resolved, entry.generation);
 	});
 }
@@ -2872,9 +2942,9 @@ export function setSessionThinkingLevel(sessionId: string, level: ThinkingLevel)
 }
 
 export function getSessionStats(sessionId: string): SessionStats {
-	const session = mustGet(sessionId);
-	const stats = session.getSessionStats();
-	const { contextUsage } = stats;
+	const entry = mustGetEntry(sessionId);
+	const stats = entry.session.getSessionStats();
+	const contextUsage = entry.unavailableModel ? undefined : stats.contextUsage;
 	return {
 		sessionId: stats.sessionId,
 		totalMessages: stats.totalMessages,
@@ -2888,6 +2958,13 @@ export function getSessionStats(sessionId: string): SessionStats {
 		cost: stats.cost,
 		...(contextUsage ? { contextUsage } : {}),
 	};
+}
+
+export function getContextBreakdown(sessionId: string): ContextBreakdown {
+	const entry = mustGetEntry(sessionId);
+	return contextBreakdownOf(sessionId, entry.session, {
+		hideModel: entry.unavailableModel !== undefined,
+	});
 }
 
 function reconcileSubagentUsageInBackground(workspaceId: string, sessionId: string): void {
@@ -3251,6 +3328,7 @@ export function removeSession(sessionId: string): Promise<void> {
 }
 
 export function disposeAllSessions(): void {
+	diskSessionCache.clear();
 	sessionLifecycleGeneration++;
 	workspaceLifecycleGenerations.clear();
 	closingWorkspaces.clear();
@@ -3369,6 +3447,7 @@ async function purgeDiskSessions(cwd: string): Promise<void> {
 	for (const info of infos) {
 		if (info.cwd !== cwd) continue;
 		rmSync(info.path, { force: true });
+		diskSessionCache.forget(info.path);
 		try {
 			removeSessionStateMetadata(info.id);
 		} catch (error) {
@@ -3431,6 +3510,7 @@ async function runDeleteTransaction(
 			)?.path;
 		}
 		if (path && existsSync(path)) await trashFile(path);
+		if (path) diskSessionCache.forget(path);
 	} catch (error) {
 		if (installedTombstone) {
 			deletedSessions.delete(sessionId);

@@ -2,7 +2,7 @@ import { t as globalT, useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openFindInFiles } from "../findInFiles";
-import { chatDisplayName, copyText } from "../lib";
+import { chatDisplayName, copyText, readNativePageZoomBridge } from "../lib";
 import { canStartProjectlessChat, startProjectlessChat } from "../panels/chatActions";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import { startChatInTab } from "../panels/openChat";
@@ -45,6 +45,7 @@ import {
 	selectHostReachable,
 	selectHostSearchAvailable,
 	selectRecordFirstPrompts,
+	selectSettledRemovalCandidates,
 	selectSupportsOnboarding,
 	selectWorkspaceById,
 	selectWorkspaceReadAction,
@@ -75,7 +76,6 @@ import {
 } from "./extensionPanelHost";
 import { useResolvedKeybindings } from "./keybindingState";
 import { collectCenterGroups } from "./layout";
-import { readNativePageZoomBridge } from "./nativePageZoom";
 import { type HostHitTargets, openHostHit } from "./openHostHit";
 import {
 	buildCommands,
@@ -159,6 +159,12 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const settleBlocked = useAppStore(
 		(s) => s.activeWorkspaceId !== null && selectWorkspaceSettleBlocked(s, s.activeWorkspaceId),
 	);
+	const settledRemovalReviewable = useAppStore((s) => {
+		const projectId = selectActiveWorkspace(s)?.projectId;
+		return selectSettledRemovalCandidates(s, now).some(
+			(row) => row.workspace.projectId === projectId,
+		);
+	});
 	useWorkspaceBackfill();
 	const firstPrompts = useAppStore(useShallow(selectRecordFirstPrompts));
 	const settingsGroups = useMemo(
@@ -272,6 +278,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			canSettle: activeWorkspace !== null && canSettleWorkspace(protocolVersion, activeWorkspace),
 			settled,
 			settleBlocked,
+			settledRemovalReviewable,
 			settingsGroups,
 			settingEntries,
 			tabActions,
@@ -307,6 +314,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 				markUnread: markWorkspaceUnread,
 				settle: settleWorkspace,
 				unsettle: unsettleWorkspace,
+				reviewSettledRemoval: (projectId) => store().setSettledRemovalReview({ projectId }),
 				reveal: revealWorkspace,
 				copyPath: (workspace) => void copyText(workspace.worktreePath),
 				openIn: openWorkspaceIn,
@@ -354,6 +362,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		protocolVersion,
 		settled,
 		settleBlocked,
+		settledRemovalReviewable,
 		nativeShortcuts,
 		keybindings,
 		pageZoom,

@@ -5,6 +5,7 @@ import type { AppConfig, ModelDefault } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	expandModelGroup,
+	keepComposerFull,
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
@@ -14,6 +15,7 @@ import { E2eWire } from "./fixtures/wire";
 
 const SCREENSHOT_PATH = join(E2E_SCREENSHOT_DIR, "models-settings", "default-model.png");
 const MODELS_PATH = join(E2E_PI_AGENT_DIR, "models.json");
+const LONG_MODEL_PREFIX = "accounts/e2e/models";
 const LONG_CATALOG = {
 	providers: {
 		"e2e-long": {
@@ -21,7 +23,8 @@ const LONG_CATALOG = {
 			api: "openai-completions",
 			apiKey: "e2e-long-catalog",
 			models: Array.from({ length: 40 }, (_, index) => ({
-				id: `long-model-${String(index).padStart(2, "0")}`,
+				id: `${LONG_MODEL_PREFIX}/long-model-${String(index).padStart(2, "0")}`,
+				name: "Long catalog model",
 			})),
 		},
 	},
@@ -134,6 +137,7 @@ async function holdReplies(page: Page) {
 test("Models settings save host defaults through the chat's model and effort picker and apply them to a fresh chat", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	const replies = await holdReplies(page);
 	await openWorkspaceChat(page);
 	const defaults = await readDefaults(page);
@@ -161,9 +165,7 @@ test("Models settings save host defaults through the chat's model and effort pic
 			.last();
 		await expect(modelOption).toBeVisible();
 		const modelId = await modelOption.getAttribute("data-model-id");
-		const modelName = (
-			await modelOption.locator("span.flex.min-w-0 > span").first().textContent()
-		)?.trim();
+		const modelName = (await modelOption.getByTestId("model-option-name").textContent())?.trim();
 		if (!modelId || !modelName)
 			throw new Error("The model catalog returned an incomplete model option");
 		const effortSelector = row.getByTestId("thinking-selector");
@@ -284,13 +286,33 @@ test("the Settings model pickers open inside the dialog, and the model list scro
 				await trigger.click();
 				await revealModelGroups(page);
 				await expandModelGroup(page, "e2e-long");
-				await expect(list.locator('[data-model-id="long-model-39"]')).toBeAttached();
+				await expect(
+					list.locator(`[data-model-id="${LONG_MODEL_PREFIX}/long-model-39"]`),
+				).toBeAttached();
 				await list.evaluate((element) => element.scrollTo({ top: 0 }));
 				await list.hover();
 				await page.mouse.wheel(0, 600);
 				await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 				await expect.poll(() => popoverInsideDialog(page)).toBe(true);
-				await expect(page.getByTestId("model-refresh")).toBeInViewport({ ratio: 1 });
+				await expect(page.locator("[cmdk-input]")).toBeInViewport({ ratio: 1 });
+				const refresh = page.getByTestId("model-refresh");
+				await refresh.scrollIntoViewIfNeeded();
+				await expect
+					.poll(() =>
+						refresh.evaluate((button) => {
+							const own = button.getBoundingClientRect();
+							const frame = button
+								.closest("[data-radix-popper-content-wrapper] > *")
+								?.getBoundingClientRect();
+							return (
+								frame !== undefined &&
+								own.top >= frame.top - 0.5 &&
+								own.bottom <= frame.bottom + 0.5 &&
+								own.bottom <= innerHeight + 0.5
+							);
+						}),
+					)
+					.toBe(true);
 				await expect(page.getByTestId("model-set-default")).toHaveCount(0);
 				await page.keyboard.press("Escape");
 				await expect(list).toHaveCount(0);
@@ -300,5 +322,95 @@ test("the Settings model pickers open inside the dialog, and the model list scro
 	} finally {
 		writeFileSync(MODELS_PATH, JSON.stringify({ providers: {} }));
 		await withHostWire(page, (wire) => wire.request("provider.jbcentralDisconnect", {}));
+	}
+});
+
+test("Settings and composer open on the current model and copy its full ID without selecting", async ({
+	page,
+	context,
+}) => {
+	await keepComposerFull(page);
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openWorkspaceChat(page);
+	const before = await withHostWire(page, (wire) =>
+		wire.request("settings.update", { config: {} }),
+	);
+	writeFileSync(MODELS_PATH, JSON.stringify(LONG_CATALOG));
+
+	try {
+		await connectFixtureProvider(page);
+		const models = await withHostWire(page, (wire) => wire.request("model.list", {}));
+		const current = models.find((model) => model.id === `${LONG_MODEL_PREFIX}/long-model-39`);
+		const other = models.find((model) => model.id === `${LONG_MODEL_PREFIX}/long-model-00`);
+		if (!current || !other) throw new Error("The long catalog fixture was not loaded");
+		const modelRef = { provider: current.provider, id: current.id };
+		await withHostWire(page, (wire) =>
+			wire.request("settings.update", {
+				config: {
+					defaultModel: current,
+					defaultEffort: "off",
+					reviewModel: current,
+					reviewEffort: "off",
+					favoriteModels: [other],
+				},
+			}),
+		);
+		await page.getByTestId("settings-nav-models").click();
+		await page.setViewportSize({ width: 320, height: 568 });
+		const list = page.locator("[cmdk-list]");
+		const currentRow = list
+			.locator(`[data-testid="model-option"][data-model-id="${current.id}"]`)
+			.first();
+		const copy = list
+			.locator(`[data-testid="model-option"][data-model-id="${other.id}"]`)
+			.first()
+			.getByTestId("chat-copy");
+		for (const row of ["default-model-row", "review-model-row"]) {
+			const trigger = page.getByTestId(row).getByTestId("model-selector");
+			await trigger.click();
+			await expect(currentRow).toHaveAttribute("aria-selected", "true");
+			await expect(currentRow).toBeInViewport({ ratio: 1 });
+			await expect(currentRow).toHaveAccessibleName(new RegExp(current.id));
+			await copy.focus();
+			await copy.press("Enter");
+			await expect(copy).toHaveAttribute("data-copied", "true");
+			await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
+			await expect(trigger).toHaveAttribute("data-open", "true");
+			expect(await readDefaults(page)).toMatchObject({ defaultModel: modelRef });
+			expect(
+				await withHostWire(page, (wire) => wire.request("settings.update", { config: {} })),
+			).toMatchObject({ reviewModel: modelRef });
+			await page.keyboard.press("Escape");
+		}
+
+		await closeSettings(page);
+		await openFreshChat(page);
+		const trigger = page.getByTestId("model-selector").last();
+		await trigger.click();
+		await expect(currentRow).toHaveAttribute("aria-selected", "true");
+		await expect(currentRow).toBeInViewport({ ratio: 1 });
+		await copy.click();
+		await expect(page.locator("[cmdk-input]")).toBeFocused();
+		await expect(copy).toHaveAttribute("data-copied", "true");
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
+		await expect(trigger).toHaveAttribute("data-open", "true");
+		await page.keyboard.press("Escape");
+	} finally {
+		writeFileSync(MODELS_PATH, JSON.stringify({ providers: {} }));
+		await withHostWire(page, async (wire) => {
+			try {
+				await wire.request("settings.update", {
+					config: {
+						defaultModel: before.defaultModel ?? null,
+						defaultEffort: before.defaultEffort ?? null,
+						reviewModel: before.reviewModel ?? null,
+						reviewEffort: before.reviewEffort ?? null,
+						favoriteModels: before.favoriteModels,
+					},
+				});
+			} finally {
+				await wire.request("provider.jbcentralDisconnect", {});
+			}
+		});
 	}
 });

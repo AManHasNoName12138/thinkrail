@@ -42,9 +42,11 @@ import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
+import { revealInFileManager } from "../panels/fileTreeActions";
 import { startChatInTab } from "../panels/openChat";
-import { fileComparisonTab, openFileInTab } from "../panels/openTabs";
+import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
+import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
@@ -56,19 +58,20 @@ import { useLoadWorkspaceTurns } from "../panels/useWorkspaceTurns";
 import {
 	createChangesTab,
 	type EditorTab,
-	editorSessionId,
 	isChatWorkspace,
 	isConnectedGeneration,
 	isDefaultWorkspace,
 	isExternalWorkspace,
 	isFileComparison,
 	type LayoutIntent,
+	planSummarySessionIds,
 	selectArtifactsUnseen,
 	selectCanRenameChat,
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaceTitle,
 	selectContextProject,
 	selectDiffTabTargetRef,
+	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
@@ -90,14 +93,14 @@ import {
 	useWorkspaceChatCatalogReconciliation,
 } from "./chatReconciliation";
 import { releaseClosedTab } from "./closedTab";
-import { ExtensionPanelBody, useExtensionChatPane } from "./ExtensionPanelBody";
-import { useChatActions, useChatTabActions, useLeftRailFooter } from "./extensionEntryPoints";
+import { ExtensionPanelBody } from "./ExtensionPanelBody";
+import { useBadgedChatActions } from "./extensionBadges";
+import { useChatActions, useChatTabActions, useLeftRailItems } from "./extensionEntryPoints";
 import { useResolvedKeybindings } from "./keybindingState";
 import {
 	collectAllGroups,
 	findPlacedResource,
 	findTabLocation,
-	isToolShowing,
 	type LayoutAuxiliaryRegion,
 	type LayoutCenterTab,
 	type LayoutTab,
@@ -147,6 +150,9 @@ const ChangesReviewPane = lazy(() =>
 	import("../panels/ChangesReviewPane").then((module) => ({ default: module.ChangesReviewPane })),
 );
 const PlanRailPane = lazy(() => import("../panels/PlanRailPane"));
+const ContextRailPane = lazy(() => import("../panels/ContextRailPane"));
+const ResourceTabBody = lazy(() => import("../chat/ResourceTab"));
+const ResourcesRailPane = lazy(() => import("../chat/ResourcesRailPane"));
 
 const NO_EDITOR_TABS: EditorTab[] = [];
 
@@ -157,6 +163,7 @@ const RESTORING_LABEL = {
 	editor: "shell.workbench.restoring.editor",
 	chat: "shell.workbench.restoring.chat",
 	plan: "shell.workbench.restoring.plan",
+	resource: "shell.workbench.restoring.resource",
 	terminal: "shell.workbench.restoring.terminal",
 } satisfies Record<string, MessageKey>;
 
@@ -245,18 +252,20 @@ function ChatResourceBody({
 	onOpenFile,
 	landingChord,
 	suggestionShortcuts,
+	composerKeys,
 	chatActions,
 }: {
 	workspaceId: string;
 	tab: Extract<LayoutCenterTab, { kind: "chat" }>;
-	onOpenFile: (path: string) => void;
+	onOpenFile: (path: string, line?: number) => void;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
+	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
+	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
-	const pane = useExtensionChatPane(workspaceId, tab.sessionId);
 	const [stalled, setStalled] = useState(false);
 	useEffect(() => {
 		if (available) return;
@@ -278,8 +287,8 @@ function ChatResourceBody({
 						onOpenFile={onOpenFile}
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
-						chatActions={chatActions}
-						pane={pane}
+						composerKeys={composerKeys}
+						chatActions={badgedActions}
 					/>
 				</Suspense>
 			</ErrorBoundary>
@@ -320,6 +329,33 @@ function ChatResourceBody({
 				{t("common.retry")}
 			</Button>
 		</div>
+	);
+}
+
+function ResourceTabResourceBody({
+	workspaceId,
+	tab,
+}: {
+	workspaceId: string;
+	tab: Extract<LayoutCenterTab, { kind: "resource" }>;
+}) {
+	const t = useT();
+	const hydrated = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
+	const connected = useAppStore((state) => state.status === "connected");
+	useEffect(() => {
+		if (connected && !hydrated)
+			void hydrateChatResource(workspaceId, tab.sessionId).catch(() => {});
+	}, [connected, hydrated, workspaceId, tab.sessionId]);
+	return (
+		<ErrorBoundary
+			label={t("shell.workbench.panel.resource")}
+			reportId="resource_tab"
+			resetKeys={[workspaceId, tab.id]}
+		>
+			<Suspense fallback={<MissingResource kind="resource" />}>
+				<ResourceTabBody workspaceId={workspaceId} tab={tab} />
+			</Suspense>
+		</ErrorBoundary>
 	);
 }
 
@@ -401,6 +437,21 @@ function suggestionShortcuts(keybindings: ResolvedKeybindings): SuggestionShortc
 
 export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
+	const reveal = useFileManagerReveal();
+	const revealLabel = t(reveal.label);
+	const revealOffline = reveal.state === "offline" ? t("panels.reveal.offline") : undefined;
+	const revealHidden = reveal.state === "unsupported";
+	const fileReveal = useMemo(
+		() =>
+			revealHidden
+				? undefined
+				: {
+						label: revealLabel,
+						unavailableReason: revealOffline,
+						run: (path: string) => revealInFileManager(workspaceId, path),
+					},
+		[revealHidden, revealLabel, revealOffline, workspaceId],
+	);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const canRenameChat = useAppStore(selectCanRenameChat);
@@ -412,14 +463,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const workspace = useAppStore((state) => selectWorkspaceById(state, workspaceId));
 	const contextProject = useAppStore(selectContextProject);
 	const editorTabs = useAppStore((state) => state.tabsByWorkspace[workspaceId] ?? NO_EDITOR_TABS);
-	const planSessionIds = useMemo(() => {
-		const seen = new Set<string>();
-		for (const tab of editorTabs) {
-			const sid = editorSessionId(tab);
-			if (sid) seen.add(sid);
-		}
-		return [...seen];
-	}, [editorTabs]);
+	const planSessionIds = useMemo(() => planSummarySessionIds(editorTabs), [editorTabs]);
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const deletedSessions = useAppStore((state) => state.deletedSessionsByWorkspace[workspaceId]);
 	const terminalClose = useTerminalClose();
@@ -453,9 +497,13 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chromeShortcuts = useMemo(() => workbenchChromeShortcuts(keybindings), [keybindings]);
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
+	const composerKeys = useMemo(
+		() => keybindingKeys(keybindings, "focus.composer", { browser: !nativeShortcuts }),
+		[keybindings, nativeShortcuts],
+	);
 	const chatActions = useChatActions();
 	const chatTabActions = useChatTabActions(workspaceId, chatActions);
-	const railFooter = useLeftRailFooter();
+	const railItems = useLeftRailItems();
 	const requestRenameChat = useCallback(
 		(sessionId: string, titleInput: string, currentTitle: string) => {
 			const prepared = prepareChatTitle(titleInput);
@@ -477,14 +525,15 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		const layoutAttention = state.layoutAttentionByWorkspace[workspaceId];
 		return layout && layoutAttention
 			? {
-					reviewShowing: isToolShowing(layout, layoutAttention, "review"),
+					reviewShowing: selectLayoutToolShowing(state, workspaceId, "review"),
 					showingKey: showingAuxiliaryKey(layout, layoutAttention),
 				}
 			: { reviewShowing: false, showingKey: "" };
 	}, [workspaceId]);
-	const openToolFile = useCallback(
-		(path: string) => {
-			void openFileInTab(workspaceId, path, "preview");
+	const openChatFile = useCallback(
+		(path: string, line?: number) => {
+			if (line === undefined) void openFileInTab(workspaceId, path, "preview");
+			else void openFileAtLine(workspaceId, path, { line }, "preview");
 		},
 		[workspaceId],
 	);
@@ -702,9 +751,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					<ChatResourceBody
 						workspaceId={workspaceId}
 						tab={tab}
-						onOpenFile={openToolFile}
+						onOpenFile={openChatFile}
 						landingChord={landingChord}
 						suggestionShortcuts={chipShortcuts}
+						composerKeys={composerKeys}
 						chatActions={chatActions}
 					/>
 				);
@@ -729,6 +779,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind === "extension") {
 				return <ExtensionPanelBody workspaceId={workspaceId} tab={tab} />;
+			}
+			if (tab.kind === "resource") {
+				if (deletedSessions?.[tab.sessionId]) return <MissingResource kind="resource" />;
+				return <ResourceTabResourceBody workspaceId={workspaceId} tab={tab} />;
 			}
 			if (tab.kind === "terminal") {
 				const terminal = terminalByKey.get(tab.tabKey);
@@ -759,10 +813,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		[
 			chatActions,
 			chipShortcuts,
+			composerKeys,
 			deletedSessions,
 			document,
 			landingChord,
-			openToolFile,
+			openChatFile,
 			t,
 			terminalByKey,
 			workspaceId,
@@ -828,6 +883,38 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
 				>
 					{t("shell.workbench.planRailEmpty")}
+				</div>
+			),
+			context: railPlanSessionId ? (
+				<Suspense fallback={null}>
+					<ContextRailPane
+						workspaceId={workspaceId}
+						sessionId={railPlanSessionId}
+						chatActions={chatActions}
+					/>
+				</Suspense>
+			) : (
+				<div
+					data-testid="context-rail-empty"
+					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+				>
+					{t("shell.workbench.contextRailEmpty")}
+				</div>
+			),
+			resources: railPlanSessionId ? (
+				<Suspense fallback={null}>
+					<ResourcesRailPane
+						key={railPlanSessionId}
+						workspaceId={workspaceId}
+						sessionId={railPlanSessionId}
+					/>
+				</Suspense>
+			) : (
+				<div
+					data-testid="resources-rail-empty"
+					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+				>
+					{t("shell.workbench.resourcesRailEmpty")}
 				</div>
 			),
 		};
@@ -1042,9 +1129,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				{...(focusRequest ? { focusRequest } : {})}
 				registerTabCommands={registerTabCommands}
 				chromeShortcuts={chromeShortcuts}
-				leftRailFooter={railFooter}
+				leftRailItems={railItems}
 				renderTabBody={renderTabBody}
 				renderTabAdornment={renderTabAdornment}
+				{...(fileReveal ? { fileReveal } : {})}
 				renderToolBody={renderToolBody}
 				renderEmptyCenter={renderEmptyCenter}
 				renderCenterActions={renderCenterActions}

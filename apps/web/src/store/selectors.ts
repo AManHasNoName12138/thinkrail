@@ -31,6 +31,7 @@ import {
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	type SessionResourceHistory,
 	type SessionResources,
 	type SessionState,
@@ -38,6 +39,7 @@ import {
 	type SpecGraphNode,
 	type SubagentResourceSummary,
 	sameModel,
+	TERMINAL_LINKS_PROTOCOL_VERSION,
 	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
@@ -47,14 +49,15 @@ import {
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
+import type { ChatMessageOrder } from "../chat/chatPreferences";
 import {
 	chatDisplayName,
 	compactAge,
 	isAbsolutePath,
 	isMcpActiveState,
-	isMcpAttentionState,
 	type LayoutAttention,
 	layoutResourceIdentity,
+	mcpNeedsAction,
 	normalizePath,
 	readLayoutSelection,
 	relativeTime,
@@ -64,20 +67,20 @@ import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
 	LayoutTab,
+	LayoutToolId,
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
 import type {
 	ArtifactsView,
 	ChangesTabSection,
-	ChatPane,
 	ClosedChat,
 	ComposerFocusRequest,
 	EditorTab,
 	ExtensionCatalogRead,
 	FilesTreeView,
 	MarkedUnread,
-	PanelViewEntry,
 	PendingMarkUnread,
+	ResourcesCardEdge,
 	RouteChatTarget,
 	SessionRuntime,
 	TerminalTab,
@@ -377,7 +380,7 @@ export function orderMcpResources(
 		.slice()
 		.sort(
 			(a, b) =>
-				Number(isMcpAttentionState(b.state)) - Number(isMcpAttentionState(a.state)) ||
+				Number(mcpNeedsAction(b.state)) - Number(mcpNeedsAction(a.state)) ||
 				a.name.localeCompare(b.name),
 		);
 }
@@ -425,8 +428,7 @@ export function selectChatResourceGroups(
 		activeCount: commands.length + subagents.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
-		mcpAttentionCount:
-			mcpServers?.filter((server) => isMcpAttentionState(server.state)).length ?? 0,
+		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,
 	};
 }
 
@@ -474,6 +476,10 @@ export type WorkspaceOrder = "created" | "recent";
 
 export function supportsWorkspaceSettling(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION;
+}
+
+export function supportsSettledRemoval(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= SETTLED_REMOVAL_PROTOCOL_VERSION;
 }
 
 export const SETTLED_SHELF_PAGE = 10;
@@ -610,6 +616,39 @@ export function selectAutoSettledCounts(
 		if (count > 0) counts.push({ projectId, count });
 	}
 	return counts;
+}
+
+/** When a settled row reached the shelf; `null` for a hand-parked row from before `settledAt` existed. */
+export function settledSince(row: SettledRow, settleIdleDays: number | null): number | null {
+	switch (row.reason.kind) {
+		case "override":
+			return row.reason.since ?? null;
+		case "review":
+			return row.workspace.review?.changedAt ?? null;
+		case "idle":
+			return settleIdleDays === null ? null : row.reason.since + settleIdleDays * DAY_MS;
+	}
+}
+
+/** Settled rows across loaded projects that have stayed on the shelf for `settledRemovalDays`. */
+export function selectSettledRemovalCandidates(
+	state: PartitionState & {
+		workspaces: Record<string, Workspace[]>;
+		settledRemovalDays: number | null;
+		protocolVersion: number | null;
+	},
+	now: number,
+): SettledRow[] {
+	const days = state.settledRemovalDays;
+	if (days === null || !supportsSettledRemoval(state.protocolVersion)) return [];
+	const candidates: SettledRow[] = [];
+	for (const projectId of Object.keys(state.workspaces)) {
+		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
+			const since = settledSince(row, state.settleIdleDays);
+			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
+		}
+	}
+	return candidates;
 }
 
 export function selectWorkspaceNeedsAttention(
@@ -821,6 +860,20 @@ export function selectLayoutIdentityPlacement(
 	return findLayoutPlacement(document, (tab) => layoutResourceIdentity(tab) === identity);
 }
 
+export function selectLayoutTabPreview(
+	state: LayoutDocumentState,
+	workspaceId: string,
+	tabId: string,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	if (!document) return false;
+	const visit = (node: WorkspaceLayoutDocument["center"]): boolean =>
+		node.kind === "split"
+			? visit(node.children[0]) || visit(node.children[1])
+			: node.previewTabId === tabId;
+	return visit(document.center);
+}
+
 export function selectLayoutTabPlaced(
 	state: LayoutDocumentState,
 	workspaceId: string,
@@ -829,40 +882,32 @@ export function selectLayoutTabPlaced(
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
 }
 
-/** The chat has a tab in the center of the active workspace's view. */
-export function selectChatPlacedInCenter(
-	state: LayoutDocumentState & { activeWorkspaceId: string | null },
+export function selectLayoutToolShowing(
+	state: LayoutAttentionState,
 	workspaceId: string,
-	sessionId: string,
+	tool: LayoutToolId,
 ): boolean {
-	if (state.activeWorkspaceId !== workspaceId) return false;
-	const identity = layoutResourceIdentity({ kind: "chat", sessionId });
-	return selectLayoutIdentityPlacement(state, workspaceId, identity)?.area === "center";
-}
-
-export function selectChatPane(
-	state: { chatPanesByWorkspace: Record<string, Record<string, ChatPane>> },
-	workspaceId: string,
-	sessionId: string,
-): ChatPane | null {
-	return state.chatPanesByWorkspace[workspaceId]?.[sessionId] ?? null;
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	const attention = state.layoutAttentionByWorkspace[workspaceId];
+	if (!document || !attention) return false;
+	return (["left", "right", "bottom"] as const).some(
+		(region) =>
+			document[region].visible &&
+			document[region].groups.some((group) => {
+				if (group.folded) return false;
+				const selection = readLayoutSelection(attention, group.id);
+				const shown = group.tabs.find((tab) => tab.id === selection) ?? group.tabs[0];
+				return shown?.kind === "tool" && shown.tool === tool;
+			}),
+	);
 }
 
 export function selectPanelViewState(
-	state: { panelViewStatesByWorkspace: Record<string, Record<string, PanelViewEntry>> },
+	state: { panelViewStatesByWorkspace: Record<string, Record<string, unknown>> },
 	workspaceId: string,
 	key: string,
 ): unknown {
-	return state.panelViewStatesByWorkspace[workspaceId]?.[key]?.state;
-}
-
-/** How many times another placement handed this panel its view; a mounted panel remounts when it moves. */
-export function selectPanelViewEpoch(
-	state: { panelViewStatesByWorkspace: Record<string, Record<string, PanelViewEntry>> },
-	workspaceId: string,
-	key: string,
-): number {
-	return state.panelViewStatesByWorkspace[workspaceId]?.[key]?.epoch ?? 0;
+	return state.panelViewStatesByWorkspace[workspaceId]?.[key];
 }
 
 export function selectAttentionCenterTab(
@@ -931,6 +976,13 @@ export function selectQuestionMayClaimFocus(
 	return state.sessions[sessionId]?.composerFocusWonOver !== toolCallId;
 }
 
+export function selectResourcesCardEdge(state: {
+	chatMessageOrder: ChatMessageOrder;
+	resourcesCardEdge: ResourcesCardEdge;
+}): ResourcesCardEdge {
+	return state.chatMessageOrder === "newest-first" ? state.resourcesCardEdge : "bottom";
+}
+
 export function selectComposerFocusRequestStale(
 	state: ChatAttentionState & {
 		composerFocusRequest: ComposerFocusRequest | null;
@@ -980,6 +1032,7 @@ export function selectAttentionCenterResourceCacheKey(
 			case "diff":
 			case "changes":
 			case "chat":
+			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
 			case "doc":
 				return selected.kind === "document" && tab.sourceId === selected.sourceId;
@@ -1143,12 +1196,14 @@ export function selectHistoryTarget(state: {
 }
 
 export function selectRailPlanSessionId(
-	state: {
+	state: LayoutAttentionState & {
 		tabsByWorkspace: Record<string, EditorTab[]>;
 		activeTabByWorkspace: Record<string, string | null>;
 	},
 	workspaceId: string,
 ): string | null {
+	const active = selectAttentionCenterTab(state, workspaceId);
+	if (active?.kind === "resource") return active.sessionId;
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }
 
@@ -1468,6 +1523,37 @@ export function selectChatTitle(
 	);
 }
 
+export function selectOpenChatTitles(
+	t: Translator,
+	state: { tabsByWorkspace: Record<string, EditorTab[]> } & ChatFirstPromptState,
+	workspaceId: string,
+): Record<string, string> {
+	const titles: Record<string, string> = {};
+	for (const tab of state.tabsByWorkspace[workspaceId] ?? []) {
+		if (tab.kind === "chat") {
+			titles[tab.sessionId] = chatDisplayName(
+				t,
+				tab.name,
+				selectChatFirstPrompt(state, workspaceId, tab.sessionId),
+			);
+		}
+	}
+	return titles;
+}
+
+export function selectCompactionBlocker(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): "missing" | "compacting" | "working" | null {
+	const runtime = state.sessions[sessionId];
+	if (!runtime) return "missing";
+	const last = runtime.turns.at(-1);
+	if (last?.kind === "compaction" && last.status === "running") return "compacting";
+	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
+		return "working";
+	return null;
+}
+
 export function selectCompactionTurnIds(
 	state: { sessions: Record<string, SessionRuntime> },
 	sessionId: string,
@@ -1477,6 +1563,10 @@ export function selectCompactionTurnIds(
 			.filter((turn) => turn.kind === "compaction")
 			.map((turn) => turn.id),
 	);
+}
+
+export function supportsTerminalLinks(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= TERMINAL_LINKS_PROTOCOL_VERSION;
 }
 
 export function supportsBrowserView(protocolVersion: number | null): boolean {

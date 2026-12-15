@@ -5,6 +5,7 @@ import {
 	RiDeleteBin6Line as Trash2,
 } from "@remixicon/react";
 import {
+	CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
 	CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION,
 	CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS,
@@ -22,14 +23,16 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
+import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { formatContext } from "@/chat/modelPicker";
 import {
-	SETTINGS_LIST_PRIMARY,
 	SETTINGS_LIST_ROW,
+	SETTINGS_LIST_ROW_PRIMARY,
 	SettingsGroup,
 	SettingsLine,
 	SettingsList,
@@ -54,6 +57,7 @@ import {
 	newEndpointDraft,
 	probeFailureText,
 	probeTarget,
+	withBaseUrl,
 } from "./customEndpointDraft";
 import {
 	isContextWindowText,
@@ -63,9 +67,6 @@ import {
 	useModelContextSettings,
 } from "./ModelContextSettings";
 import { SETTING, settingProps } from "./settingsCatalog";
-
-const INPUT_CLASS =
-	"h-32 w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 const MODEL_PAGE = 50;
 
@@ -204,10 +205,7 @@ export function EndpointModelItem({
 									? t("settings.customEndpoints.contextUnknown")
 									: t("settings.customEndpoints.contextDetected")
 							}
-							className={cn(
-								INPUT_CLASS,
-								"w-96 text-right tr-code-text aria-invalid:border-feedback-error",
-							)}
+							className={inputClass("l", "w-96 min-w-0 text-right tr-code-text")}
 						/>
 					</span>
 				) : null}
@@ -267,6 +265,9 @@ function EndpointDialog({
 	const [probing, setProbing] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [status, setStatus] = useState<Status>(null);
+	const apiSupported = useAppStore(
+		(state) => (state.protocolVersion ?? 0) >= CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
+	);
 	const modelContext = useModelContextSettings(CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION);
 	const busy = probing || saving;
 	const needle = filter.trim().toLowerCase();
@@ -298,11 +299,11 @@ function EndpointDialog({
 	);
 
 	const save = () => {
-		if (!canSave(draft)) return;
+		if (!canSave(draft, apiSupported)) return;
 		setSaving(true);
 		setStatus(null);
 		void getTransport()
-			.request("customEndpoints.save", draftParams(draft))
+			.request("customEndpoints.save", draftParams(draft, apiSupported))
 			.then((endpoints) => {
 				onSaved(endpoints);
 				onClose();
@@ -319,8 +320,8 @@ function EndpointDialog({
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
 			<DialogContent
+				size="lg"
 				data-testid="custom-endpoints-dialog"
-				className="max-w-[36rem]"
 				onEscapeKeyDown={keepDirtyDraftOnEscape}
 			>
 				<DialogHeader>
@@ -336,7 +337,7 @@ function EndpointDialog({
 						<input
 							id={`${id}-name`}
 							data-testid="custom-endpoints-name"
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full min-w-0")}
 							value={draft.name}
 							disabled={busy}
 							onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
@@ -346,12 +347,14 @@ function EndpointDialog({
 						<input
 							id={`${id}-url`}
 							data-testid="custom-endpoints-url"
-							className={cn(INPUT_CLASS, "tr-code-text")}
+							className={inputClass("l", "w-full min-w-0 tr-code-text")}
 							value={draft.baseUrl}
 							disabled={busy}
 							spellCheck={false}
 							placeholder={t("settings.customEndpoints.urlPlaceholder")}
-							onChange={(event) => setDraft({ ...draft, baseUrl: event.currentTarget.value })}
+							onChange={(event) =>
+								setDraft(withBaseUrl(draft, event.currentTarget.value, apiSupported))
+							}
 						/>
 						{addressMoved(draft) ? (
 							<p
@@ -381,6 +384,32 @@ function EndpointDialog({
 							))}
 						</div>
 					</Field>
+					{apiSupported ? (
+						<fieldset className="min-w-0" disabled={busy} data-testid="custom-endpoints-api">
+							<legend className="mb-4 tr-title-compact text-text-default">
+								{t("settings.customEndpoints.api")}
+							</legend>
+							<div className="flex flex-wrap items-center gap-2">
+								<ToggleSegment
+									testid="custom-endpoints-api-completions"
+									label={t("settings.customEndpoints.apiCompletions")}
+									active={draft.api === "openai-completions"}
+									disabled={busy}
+									onClick={() => setDraft({ ...draft, api: "openai-completions" })}
+								/>
+								<ToggleSegment
+									testid="custom-endpoints-api-responses"
+									label={t("settings.customEndpoints.apiResponses")}
+									active={draft.api === "openai-responses"}
+									disabled={busy}
+									onClick={() => setDraft({ ...draft, api: "openai-responses" })}
+								/>
+							</div>
+							<p className="mt-4 tr-text-metadata text-text-muted">
+								{t("settings.customEndpoints.apiHint")}
+							</p>
+						</fieldset>
+					) : null}
 					<Field label={t("settings.customEndpoints.apiKey")} htmlFor={`${id}-key`}>
 						<div className="flex items-center gap-8">
 							<input
@@ -388,7 +417,7 @@ function EndpointDialog({
 								data-testid="custom-endpoints-key"
 								type="password"
 								autoComplete="new-password"
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 								value={draft.apiKey}
 								disabled={busy || draft.removeKey}
 								placeholder={
@@ -403,7 +432,7 @@ function EndpointDialog({
 							{draft.hasSavedKey ? (
 								<Button
 									variant="ghost"
-									size="m"
+									size="l"
 									data-testid="custom-endpoints-remove-key"
 									disabled={busy}
 									selected={draft.removeKey}
@@ -437,7 +466,7 @@ function EndpointDialog({
 							<input
 								data-testid="custom-endpoints-manual"
 								aria-label={t("settings.customEndpoints.manualLabel")}
-								className={cn(INPUT_CLASS, "tr-code-text")}
+								className={inputClass("l", "w-full min-w-0 tr-code-text")}
 								value={manualId}
 								disabled={busy}
 								spellCheck={false}
@@ -452,7 +481,7 @@ function EndpointDialog({
 							/>
 							<Button
 								variant="outline"
-								size="m"
+								size="l"
 								iconLeft={Plus}
 								data-testid="custom-endpoints-manual-add"
 								disabled={busy || !manualId.trim()}
@@ -465,7 +494,7 @@ function EndpointDialog({
 							<input
 								data-testid="custom-endpoints-filter"
 								aria-label={t("settings.customEndpoints.filterLabel")}
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 								value={filter}
 								spellCheck={false}
 								placeholder={t("settings.customEndpoints.filterPlaceholder")}
@@ -533,7 +562,7 @@ function EndpointDialog({
 					<Button
 						data-testid="custom-endpoints-save"
 						loading={saving}
-						disabled={busy || !canSave(draft)}
+						disabled={busy || !canSave(draft, apiSupported)}
 						onClick={save}
 					>
 						{t("common.save")}
@@ -608,7 +637,7 @@ function EndpointRow({
 				data-testid="custom-endpoints-edit"
 				aria-label={t("settings.customEndpoints.editLabel", { name: endpoint.name })}
 				onClick={onEdit}
-				className={SETTINGS_LIST_PRIMARY}
+				className={SETTINGS_LIST_ROW_PRIMARY}
 			>
 				<span className="tr-text-ui text-text-default">{endpoint.name}</span>
 				<span className="break-all tr-text-metadata text-text-muted">
@@ -724,7 +753,7 @@ export function CustomEndpointsSettings({
 							/>
 						))}
 					</SettingsList>
-					<SettingsLine rowId="custom-servers-add" className="py-12">
+					<SettingsLine rowId="custom-servers-add" className="py-settings-row-inset">
 						{addButton(false)}
 					</SettingsLine>
 				</>

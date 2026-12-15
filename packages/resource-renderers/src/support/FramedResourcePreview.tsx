@@ -2,6 +2,7 @@ import { RiFullscreenLine as Fullscreen, RiArrowRightUpLine as OpenTab } from "@
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
+import { ToolbarRoving } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { useOptionalResourceHost, useResourceScope } from "../host";
@@ -80,21 +81,24 @@ export function FramedResourcePreview({
 			/>
 			<Dialog open={fullscreen} onOpenChange={setFullscreen}>
 				<DialogContent
+					size="viewer"
 					data-testid={`${testIdPrefix}-fullscreen-dialog`}
-					className="h-[90vh] w-[95vw] max-w-[95vw] gap-8"
+					className="gap-8"
 				>
 					<DialogHeader>
 						<DialogTitle>{title}</DialogTitle>
 					</DialogHeader>
 					{fullscreen ? (
-						<ResourcePreview
-							{...shared}
-							compact={false}
-							layout={layout}
-							onLayout={setLayout}
-							className="min-h-0 flex-1 rounded-sm border border-border-default"
-							actions={openTabAction}
-						/>
+						<ToolbarRoving value>
+							<ResourcePreview
+								{...shared}
+								compact={false}
+								layout={layout}
+								onLayout={setLayout}
+								className="min-h-0 flex-1 rounded-sm border border-border-default"
+								actions={openTabAction}
+							/>
+						</ToolbarRoving>
 					) : null}
 				</DialogContent>
 			</Dialog>

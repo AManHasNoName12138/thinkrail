@@ -4,6 +4,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandInput,
@@ -120,6 +121,7 @@ export interface TabStripProps {
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
 	chatActions?: WorkbenchProps["chatActions"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	splitGeometry?: CenterSplitGeometry;
@@ -155,6 +157,7 @@ export const TabStrip = memo(function TabStrip({
 	registerChatRename,
 	chatFirstPrompts,
 	chatActions,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	splitGeometry,
@@ -268,6 +271,7 @@ export const TabStrip = memo(function TabStrip({
 							registerChatRename={registerChatRename}
 							{...(chatFirstPrompts ? { chatFirstPrompts } : {})}
 							{...(chatActions ? { chatActions } : {})}
+							{...(fileReveal ? { fileReveal } : {})}
 							canFocusAdjacentGroup={canFocusAdjacentGroup}
 							renderTabAdornment={renderTabAdornment}
 							worktreePath={worktreePath}
@@ -355,7 +359,7 @@ export const TabStrip = memo(function TabStrip({
 					</PopoverTrigger>
 					<PopoverContent
 						align="end"
-						className="w-288 p-0"
+						className="flex w-320 flex-col p-0"
 						onCloseAutoFocus={(event) => {
 							const targetId = overflowFocusTarget.current;
 							if (!targetId) return;
@@ -364,7 +368,7 @@ export const TabStrip = memo(function TabStrip({
 							tabRefs.current.get(targetId)?.focus();
 						}}
 					>
-						<Command>
+						<Command label={t("workbench.tabs.findPlaceholder")} className={COMMAND_PICKER}>
 							<CommandInput placeholder={t("workbench.tabs.findPlaceholder")} />
 							<CommandList>
 								<CommandEmpty>{t("workbench.tabs.noMatches")}</CommandEmpty>
@@ -424,6 +428,7 @@ export interface WorkbenchTabProps {
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
 	chatActions?: WorkbenchProps["chatActions"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	worktreePath: string;
@@ -457,6 +462,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 	registerChatRename,
 	chatFirstPrompts,
 	chatActions,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	worktreePath,
@@ -765,6 +771,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 						worktreePath,
 						chatFirstPrompts,
 						chatActions,
+						fileReveal,
 					}}
 					handlers={{
 						apply: onApply,

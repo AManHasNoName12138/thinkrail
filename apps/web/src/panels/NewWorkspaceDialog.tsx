@@ -24,6 +24,7 @@ import {
 import { i18n, T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandGroup,
@@ -61,6 +62,7 @@ import {
 } from "@/chat/promptImages";
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "@/chat/pullRequestArguments";
 import { usePullRequestCompletion } from "@/chat/pullRequestCompletion";
+import { RepeatHintSlot } from "@/chat/RepeatHintSlot";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -416,6 +418,10 @@ export function NewWorkspaceDialog({
 	]);
 
 	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
+	const repeatLocation = useMemo(
+		() => ({ projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }),
+		[scopeProjectId, previewRef],
+	);
 
 	const {
 		models: allModels,
@@ -656,10 +662,11 @@ export function NewWorkspaceDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="lg"
 				ref={setDialogEl}
 				hideClose
 				data-testid="new-workspace-dialog"
-				className="max-w-[600px] gap-12 overflow-visible p-12"
+				className="gap-12 overflow-visible p-12"
 				onEscapeKeyDown={(event) => {
 					if (attachedImages.uploading) {
 						event.preventDefault();
@@ -812,7 +819,7 @@ export function NewWorkspaceDialog({
 					{promptNote ? (
 						<p
 							data-testid="ws-prompt-note"
-							className="flex items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-primary-subtle px-12 py-8 text-left text-text-muted tr-text-metadata leading-snug"
+							className="flex items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-primary-subtle px-12 py-8 text-left text-text-muted tr-text-metadata"
 						>
 							<Sparkles className="mt-2 size-14 shrink-0 text-primary" />
 							<span className="min-w-0 wrap-anywhere">{promptNote}</span>
@@ -821,7 +828,6 @@ export function NewWorkspaceDialog({
 					<PromptImageChips
 						controller={attachedImages}
 						testId="ws-prompt-images"
-						className=""
 						filesTo="dataDir"
 						locked={creating}
 						onField={() => promptRef.current?.focus()}
@@ -949,6 +955,18 @@ export function NewWorkspaceDialog({
 					)}
 				</div>
 
+				<RepeatHintSlot
+					draft={prompt}
+					location={repeatLocation}
+					lastSent={null}
+					className="shrink-0"
+					onUseCommand={(command) => {
+						updatePromptDraft(command, null);
+						focusPromptSelection(command.length, command.length);
+					}}
+					onCommandsChanged={() => setCatalogRefresh((n) => n + 1)}
+				/>
+
 				<div className="flex shrink-0 flex-wrap items-center gap-8">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
 						<AttachFilesButton
@@ -1033,7 +1051,7 @@ function TargetOption({
 			data-testid={testid}
 			data-active={active}
 			className={cn(
-				"flex h-28 cursor-pointer items-center gap-8 rounded-sm px-12 tr-text-ui transition-colors has-[:focus-visible]:focus-ring-inset",
+				"flex h-32 cursor-pointer items-center gap-8 rounded-sm px-12 tr-text-ui transition-colors has-[:focus-visible]:focus-ring-inset",
 				active ? "bg-primary-subtle text-primary" : "text-text-muted hover:text-text-default",
 			)}
 		>
@@ -1070,8 +1088,13 @@ function ProjectPicker({
 				<span className="truncate">{current}</span>
 				<ChevronDown className="size-16 shrink-0 text-text-muted" />
 			</PopoverTrigger>
-			<PopoverContent align="start" container={container} className="w-[280px] p-0">
-				<Command>
+			<PopoverContent
+				align="start"
+				container={container}
+				collisionBoundary={container}
+				className="flex w-320 flex-col p-0"
+			>
+				<Command label={t("panels.newWorkspace.searchProjects")} className={COMMAND_PICKER}>
 					<CommandInput placeholder={t("panels.newWorkspace.searchProjects")} />
 					<CommandList>
 						<CommandEmpty>{t("panels.newWorkspace.noProjects")}</CommandEmpty>

@@ -4,10 +4,12 @@ import {
 	createWorkspaceViaDialog,
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
+	keepComposerFull,
 	openFixtureProject,
 	openTerminal,
 	openWorkspaceChat,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 	visibleTerminal,
 	visibleTerminalScreen,
 } from "./fixtures/app";
@@ -655,6 +657,7 @@ test("Ctrl+R from an active file tab switches to the chat and opens history sear
 });
 
 test("the Ctrl+R and Ctrl+S chords fire on a non-Latin keyboard layout", async ({ page }) => {
+	await useLinuxKeyboard(page);
 	await openWorkspaceChat(page);
 	seedExternalCwdSessions();
 
@@ -700,6 +703,7 @@ test("the Ctrl+R and Ctrl+S chords fire on a non-Latin keyboard layout", async (
 test("the history button toggles the overlay, outside clicks dismiss it, and picking a scope does not", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 	seedExternalCwdSessions();
 

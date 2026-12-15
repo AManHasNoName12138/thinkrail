@@ -12,11 +12,12 @@ tags: [i18n]
 
 The single owner of ThinkRail's UI strings and of the rules every locale source obeys
 ([[architecture]] Decision 23). It ships the bundled catalogs — `en.json` is the English source of truth
-and the file translators start from, and each `<tag>.json` beside it is a translation (currently
-Spanish, Japanese, Korean, Polish, Russian, Simplified Chinese, and Traditional Chinese (Taiwan)) — and the pure
+and the file translators start from, and each `<tag>.json` beside it is a translation — and the pure
 functions that validate a catalog, name a file's language, and pick the language to render. Its `./react`
 entry holds the **one** i18next instance every browser surface (`apps/web`, `packages/ui`, extension web
-halves) renders through, so they cannot drift onto separate instances.
+halves) renders through, so they cannot drift onto separate instances. The shipped languages are
+`BUNDLED_LOCALES`, not a list kept here: adding one changes its catalog, the registry entry and the
+README.
 
 ## Public surface
 
@@ -91,8 +92,8 @@ no setup — renders English.
 
 Keys are named by surface (`settings.language.title`, `chat.composer.placeholder`), never English text: a
 wording fix must not orphan translations. `en.json` stays sorted; a bundled translation holds a sorted
-subset of its keys plus the CLDR categories its language needs that English lacks (Spanish adds `_many`),
-so the files diff cleanly.
+subset of its keys plus the CLDR categories its language needs that English lacks (Spanish adds `_many`,
+Ukrainian adds `_few` and `_many`), so the files diff cleanly.
 
 ## Boundary
 
@@ -107,18 +108,19 @@ so the files diff cleanly.
 
 - English output is the contract tests pin: a catalog edit that changes English wording is a product
   change, reviewed like one. Plural pairs carry real English singulars (`"1 group"`, never `"1 groups"`).
-- **A bundled translation is partial by design and guarded by a test, not at runtime.** A string it lacks
-  renders English through the chain, so it can ship incomplete and fill in later. The Russian catalog
-  covers all four CLDR categories for its plural families but not every key — the search palette's and
-  its command and keyboard strings are deliberately English for now, and a few newer strings lag; a new
-  key lands in `en.json` first and is translated in Russian in the same change unless its feature is left
-  English on purpose. The loader validates a downloaded body with `validateCatalog`, which
-  rejects a non-object, and `completePlurals` runs only on local files, so a catalog test requires every bundled translation to pass `validateCatalog`
-  with nothing dropped, to hold only sorted `en.json` keys — plus a plural form for a category English
-  lacks when the language needs one — and to carry every plural form its language needs. Changing an
-  English string's placeholders or markup, or removing a key, therefore fails in the same change, and
-  that change updates or deletes the translation (deleting falls back to English). A rewording that
-  changes the meaning deletes the translation too, rather than leaving it stale.
+- **Only English is required; a bundled translation is partial by design.** A string a catalog lacks
+  renders English through the chain, so a catalog can ship incomplete and fill in later, and no test fails
+  because a translation is missing. A change that adds or rewords a key lands it in `en.json` and should
+  translate it into every bundled catalog it can in the same change — no language is singled out; one it
+  leaves out shows English until a later change fills it.
+- **Every catalog is checked against English, not at runtime.** The loader validates a downloaded body with
+  `validateCatalog`, which rejects a non-object, and `completePlurals` runs only on local files, so a
+  catalog test requires every bundled translation to pass `validateCatalog` with nothing dropped, to hold
+  only sorted `en.json` keys — plus a plural form for a category English lacks when the language needs one
+  — and to carry every plural form its language needs. Changing an English string's placeholders or
+  markup, or removing a key, therefore fails in the same change, and that change updates or deletes the
+  translation (deleting falls back to English). A rewording that changes the meaning deletes the
+  translation too, rather than leaving it stale.
 - **Only English is in the startup bundle.** Each translation is a JSON asset (`new URL(…,
   import.meta.url)`) fetched on demand, so a user downloads only the one they pick. Never `import()` it:
   Chromium caches a failed module import per URL, so a failed chunk could not retry without a reload. Never
@@ -166,10 +168,79 @@ sentences wrap it («выполнить push», «после merge», «выпо
 term in Latin or give a Latin term an English plural («В этой branch нет commits», «Выполнить clone»,
 «worktrees»).
 
+## Polish terminology
+
+`pl.json` follows one glossary: git and GitHub terms stay Latin where Polish has no settled verb,
+established loanwords decline as Polish words («commity», «diffu», «promptów», «skilli»), and ThinkRail
+concepts stay Polish.
+
+| English | Polish |
+|---|---|
+| push, pull, fetch, merge, rebase, squash, cherry-pick, stash | a verb where Polish has one («wypchnij», «scal»), the Latin term inside IT prose («force push», «origin»); never «wypchać» |
+| commit (noun / verb), uncommitted | «commit» declined («1 commit», «3 commity», «5 commitów»), «zacommitować», «niezacommitowane» |
+| branch; worktree; workspace | «gałąź» (never «branch»); «drzewo robocze»; «obszar roboczy» |
+| pull request; diff | «pull request» Latin and declined («pull requestów»); «diff» declined («diffu») |
+| prompt / request | «prompt» (declined) / «żądanie» |
+| skill; subagent | «skill» (declined: «skille», «skilli»); «podagent» (declined: «podagenta», «podagenty», «podagentów») — the nominative plural is non-personal «podagenty», so a sentence agrees with it («podagenty wydały», never «podagenci wydali») |
+| session; turn; step | «sesja»; «tura»; «krok» |
+| tool; tool call | «narzędzie»; «wywołanie narzędzia» |
+| token; context window; cache | «token» (declined); «okno kontekstu»; «pamięć podręczna» in prose, «cache» in a chip or column header |
+| trace; timeline; wave | «ślad»; «oś czasu»; «fala» |
+| cache miss; cache read / write | «chybienie cache»; «odczyt z cache» / «zapis do cache» — «cache» stays Latin in a chip, a column header and a compound, and «pamięć podręczna» is for prose |
+| confidence interval; bootstrap | «przedział» («95-procentowy przedział Wilsona», «przedział bootstrapowy»), never «interwał»; «bootstrap» stays Latin |
+| transcript | «transkrypcja» (declined: «transkrypcji», «transkrypcją»), never «transkrypt» |
+| diff (plural) | «diffy» («diffów» in the genitive), never «diffe» |
+| cost, spend; usage | «koszt»; «użycie» |
+| finding (review); hotspot; verdict | «uwaga» («Uwagi ({{count}})»); «gorący punkt»; «werdykt» |
+| latency; retries; error rate | «opóźnienie»; «ponowienia»; «odsetek błędów» |
+| line; row | «linia» for a line of text («linie diffu», «Linie», «od linii 12»); «wiersz» for a table row («Wybierz wiersz») and in the set phrases «szerokość wiersza», «Zawijaj wiersze» |
+| pi (the agent runtime) | neuter, as the shipped strings have it: «pi zapisało», «pi odrzuciło», «tak, jak zapisało go pi» — never «pi zapisał» |
+
+- Buttons and menu items are a bare imperative («Zapisz», «Anuluj», «Wypchnij»); a sentence wraps a
+  borrowed term rather than conjugating it («po scaleniu», «przed wypchnięciem»).
+- The user is addressed in the second person singular, never «Pan»/«Pani»: «Twoja wiadomość», «Twoje
+  zgłoszenia».
+- A quoted interface name or path inside prose takes Polish quotes („…”); a literal the user must type —
+  a command, flag, key, or a `{{placeholder}}`'s value — keeps its exact spelling and straight characters.
+- Counters carry all four forms Polish needs (`_one`, `_few`, `_many`, `_other`) instead of leaning on the
+  `_other` fallback: «1 plik», «3 pliki», «5 plików», «1,5 pliku». A number that arrives already formatted,
+  with no plural family to decline it, names what it counts instead of inflecting after it («nieudane:
+  {{n}}», «{{tokens}} tok.», «łącznie znaków: {{chars}}»); a `{{placeholder}}` that receives a label — an
+  activity, a setting, a renderer or an extension title — arrives in the nominative, so the sentence quotes
+  it („{{name}}”) rather than governing it with a preposition or a verb.
+- The shipped catalog is the glossary's other half: it says «podagent» and «skill» throughout, so a new
+  string does too — `skill` is the term for an agent skill (never «umiejętność»), and Settings → Extensions
+  labels the same resources with it as the Settings package rows.
+
+## Ukrainian terminology
+
+`uk.json` follows one glossary: git and GitHub terms stay close to git, ThinkRail concepts stay
+Ukrainian, and the catalog is complete — every `en.json` key has a translation.
+
+| English | Ukrainian |
+|---|---|
+| push; pull / fetch; merge; rebase; squash | «надіслати» («Надіслати {{count}} коміт», «Гілку надіслано»); «отримати»; «злити»; «перебазувати»; «стиснути» |
+| commit (noun / verb), uncommitted | «коміт» declined («коміту», «коміти», «комітів»); «незакомічені зміни» |
+| branch; worktree; workspace | «гілка»; «робоче дерево»; «робочий простір» |
+| pull request; diff; hunk | «запит на злиття» in prose, «PR» in a chip or a header; «зміни»; «фрагмент» |
+| skill; subagent; session | «навичка»; «субагент»; «сесія» |
+| settled (the shelf) | «Архівні» for the shelf («розділ «Архівні»»), «архівований робочий простір» in prose |
+| insights; context window; token | «Аналітика» for the tab and its views; «вікно контексту»; «токен» declined |
+
+- Buttons and menu items are the infinitive («Надіслати», «Зберегти», «Видалити»); prose addresses the
+  user with the polite plural («Виберіть», «Ваше повідомлення»).
+- A quoted interface name takes Ukrainian guillemets («…»), and the apostrophe is the typographic ’, never
+  the straight one. A literal the user must type — a command, flag, key or file name — keeps its exact
+  spelling.
+- Counters carry all four forms Ukrainian needs (`_one`, `_few`, `_many`, `_other`): «1 файл», «3 файли»,
+  «5 файлів», «1,5 файлу».
+
 ## Deferred
 
 Locale-aware number formats (token counts, cost and context percentages still use English separators),
 composite phrases that embed a translated count fragment (`chat.trust.untrustedNotice` interpolates a "1
 skill" list), RTL layout (`dir`), a first-paint locale hint (until the host answers and the translation
-loads, a non-English language renders English for a moment), and translating server error text (errors would
-move to codes the client renders).
+loads, a non-English language renders English for a moment), and translating the rest of the server error
+text: only host-owned validation errors that carry a `WsErrorDetail` reason ([[module-contracts]]) are worded
+from catalog keys today (`hostErrors.<code>.<reason>`: the clone dialog's refusals and `NOT_GIT`); the
+Files tree's "already exists" and package and MCP validations are next.

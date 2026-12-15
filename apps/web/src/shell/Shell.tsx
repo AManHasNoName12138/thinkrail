@@ -23,8 +23,10 @@ import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
 import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
 import { SettingsDialog } from "../panels/SettingsDialog";
+import { SettledRemovalDialog } from "../panels/SettledRemovalDialog";
 import { SurveyInvitationDialog } from "../panels/SurveyInvitationDialog";
 import { SurveyWindow } from "../panels/SurveyWindow";
+import { useSettledRemovalNotice } from "../panels/settledRemovalNotice";
 import { Toaster } from "../panels/Toaster";
 import { useBranchStatus } from "../panels/useBranchStatus";
 import { useCreationChatHandoff, WorkspaceCreationView } from "../panels/WorkspaceCreation";
@@ -81,6 +83,7 @@ import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
 import { NativeWindowControls } from "./NativeWindowControls";
 import { PROJECT_HOME_PROJECTS_REGION_ID, ProjectHome } from "./ProjectHome";
+import { installPageZoomToast } from "./pageZoomToast";
 import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
 import { installRegionTracker, pressRegionKey } from "./regions";
 import { SearchPaletteHost } from "./SearchPaletteHost";
@@ -116,6 +119,7 @@ function ShellLayout() {
 	const t = useT();
 	useLocalLayoutState();
 	useAttentionNotifications();
+	useSettledRemovalNotice();
 	useContinuations();
 	const status = useAppStore((s) => s.status);
 	const analyticsConsentOpen = useAppStore(selectAnalyticsConsentPromptOpen);
@@ -196,6 +200,7 @@ function ShellLayout() {
 	const interfaceFont = useAppStore((s) => s.interfaceFont);
 	const codeFont = useAppStore((s) => s.codeFont);
 	const codeFontSize = useAppStore((s) => s.codeFontSize);
+	const terminalFontSize = useAppStore((s) => s.terminalFontSize);
 	const codeLigatures = useAppStore((s) => s.codeLigatures);
 	const fontWeightOffset = useAppStore((s) => s.fontWeightOffset);
 	const userFonts = useAppStore((s) => s.userFonts);
@@ -208,7 +213,14 @@ function ShellLayout() {
 			writeFontsHint(DEFAULT_FONT_PREFERENCE, []);
 			return;
 		}
-		const preference = { interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset };
+		const preference = {
+			interfaceFont,
+			codeFont,
+			codeFontSize,
+			terminalFontSize,
+			codeLigatures,
+			fontWeightOffset,
+		};
 		if (userFonts) installUserFonts(userFonts.files, hostUrl);
 		applyFontPreference(preference);
 		if (userFonts) writeFontsHint(preference, userFonts.files);
@@ -218,6 +230,7 @@ function ShellLayout() {
 		interfaceFont,
 		codeFont,
 		codeFontSize,
+		terminalFontSize,
 		codeLigatures,
 		fontWeightOffset,
 		userFonts,
@@ -225,6 +238,7 @@ function ShellLayout() {
 	useEffect(installRegionTracker, []);
 	useEffect(installFocusRecovery, []);
 	useEffect(installEscapeLeavesField, []);
+	useEffect(installPageZoomToast, []);
 	useGlobalHotkeys({
 		onProjects: () => toggleLeftSide(homeProjects.toggle),
 		...(hasActiveWorkspace
@@ -394,6 +408,7 @@ function ShellLayout() {
 				<SurveyInvitationDialog />
 			)}
 			<SurveyWindow />
+			<SettledRemovalDialog />
 			<SearchPaletteHost
 				onNewWorkspace={(_projectId, initialPrompt) => openNewWork(initialPrompt)}
 				onReviewPullRequest={() => openNewWork(REVIEW_PULL_REQUEST_PROMPT)}

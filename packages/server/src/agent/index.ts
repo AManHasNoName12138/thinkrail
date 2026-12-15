@@ -36,6 +36,7 @@ export {
 	type BundledExtensions,
 	bumpPackageSwitchGeneration,
 	HOST_INLINE_FACTORIES,
+	invalidateSkillCommandCache,
 	listProjectAliasSkillNames,
 	listSkillCatalog,
 	listSkillCommands,
@@ -80,7 +81,7 @@ export {
 	setMcpLoginPublisher,
 	startMcpProbe,
 } from "./mcpSignIn";
-export { setModelListingPublisher } from "./modelAvailability";
+export { isHiddenProvider, setModelListingPublisher } from "./modelAvailability";
 export {
 	listModelContextSettings,
 	setModelContextWindow,

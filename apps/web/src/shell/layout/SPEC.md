@@ -15,7 +15,7 @@ The shell-owned, headless workbench engine: the normalized frontend-local frame 
 ## Boundary
 
 - **Owns:** web-local `WorkbenchFrame`/`WorkspaceViewState` types; frame-plus-view projection; pure topology, placement, attention, and policy operations; semantic minimum and independent group-limit checks; one-result drag previews; center/side/bottom renderers; alignment-owned nested composition and side-width projection; tab-strip overflow; ARIA tab/separator behavior; and the terminal visibility gate.
-- **Public surface (`index.ts`):** all current-layout types; workbench renderer/controller; the edge-chrome primitives (`AuxiliaryRail`, `AuxiliaryRailToolButton`, `AuxiliaryRailActionButton`, `AuxiliaryPaneHeader`, `AuxiliaryPaneHideButton`); pure mutations, projection, and validation helpers; the tab-action list (`tabActions`, `TabAction`), the injected chat actions' shape (`ChatTabAction`, `ChatTabActions`) and the `WorkbenchTabCommands` provider contract; built-in preset definitions plus instantiate/apply/capture operations and `frameMatchesPreset` (geometry equality ignoring generated ids, which Settings uses to mark the applied preset); attention fallback helpers; and unavailable-reason results. Callers inject resource renderers, the workspace worktree path for file-tab copy actions, the left rail's footer items (`leftRailFooter`, `AuxiliaryRailFooterItem`s), the chat tabs' extra actions (`chatActions`) and the key caps of the chords that repeat a chrome control (`chromeShortcuts`), and commit complete pure results rather than splicing arrays.
+- **Public surface (`index.ts`):** all current-layout types; workbench renderer/controller; the edge-chrome primitives (`AuxiliaryRail`, `AuxiliaryRailToolButton`, `AuxiliaryRailActionButton`, `AuxiliaryPaneHeader`, `AuxiliaryPaneHideButton`); pure mutations, projection, and validation helpers; the tab-action list (`tabActions`, `TabAction`), the injected chat actions' shape (`ChatTabAction`, `ChatTabActions`), the file reveal action's shape (`FileTabReveal`), and the `WorkbenchTabCommands` provider contract; built-in preset definitions plus instantiate/apply/capture operations and `frameMatchesPreset` (geometry equality ignoring generated ids, which Settings uses to mark the applied preset); attention fallback helpers; and unavailable-reason results. Callers inject resource renderers, the workspace worktree path for file-tab copy actions, the left rail's extra items (`leftRailItems`, `AuxiliaryRailItem`s, after the tools or in the footer), the chat tabs' extra actions (`chatActions`), the file and diff tabs' OS reveal (`fileReveal`) and the key caps of the chords that repeat a chrome control (`chromeShortcuts`), and commit complete pure results rather than splicing arrays.
 - **External deps:** `@thinkrail/contracts` for the resource-free custom-preset DTO and git diff-scope type only; shell-neutral `lib` attention/id primitives plus `copyText` / `joinWorkspacePath` for file-tab copy actions; React; `@thinkrail/ui/*` (including `@thinkrail/ui/resizable`); `@dnd-kit/core`; the `keybindings` module's `LOCAL_KEY_DEFAULTS` for scopes `tabs` / `rails`, matched through `@thinkrail/ui/local-keys`' `useLocalKeys` (reading the shell-provided keymap context keeps the layout props-pure: never a chord's meaning, which the shell injects).
 - **Forbidden:** server/shared/pi imports; domain-resource lifetime; browser persistence or WS calls; feature-panel internals; a mutable third-party docking model; inline component styles; or non-semantic colour values.
 
@@ -30,7 +30,17 @@ scope, nothing cached, and it is preview-eligible like file and diff tabs) and `
 `extension` tab hosts an extension's panel ([[submodule-web-shell]] § Extension panels); its record is kind +
 id + name + extension + panel + the panel's `titleKey` + flat string `params`, nothing cached. It lives
 in the center only, is never preview-eligible, opens once per (extension, panel, params) per workspace,
-and shows a generic tab icon — layout never reads the extension registry. The separate
+and shows a generic tab icon — layout never reads the extension registry. A `resource` tab is one chat
+resource's detail ([[submodule-web-chat]] *Resource tabs*); its record is kind + id + name + `sessionId` +
+`resource` (`command` | `subagent` | `mcp`) + `resourceId`, nothing cached. Its `name` is display text
+kept in memory only: `layoutState` persists it empty (an unnamed command's name is its command line, which
+can carry a secret), and `resourceTabName` renders an empty one as the kind's localized fallback (Command,
+Subagent) or the MCP server's name — never a baked translation (review finding, 2026-12). It lives in the center only,
+is preview-eligible like file and diff tabs, opens once per (session, resource, id), and its icon follows the
+resource kind. A kept resource tab **survives closing its chat tab** (it hydrates that chat's runtime alone,
+[[submodule-web-chat]] *Resource tabs*) and is pruned with its session — when the chat is deleted or the host
+catalog no longer lists it (`layoutTabSessionId`, which every session pruning path reads).
+*Rejected:* hosting it as an `extension` tab, which can never be a preview. The separate
 `LayoutAttention` overlay carries selection per group, last focus for center/each auxiliary region, and
 per-group navigation clocks. Attention is keyed per workspace, but a selected singleton tool is shared
 across the window's views (a resource selection is not); the pure adoption rule lives here and its
@@ -67,8 +77,10 @@ focus, and within the window the reader may have moved it. A focus request there
 took focus back to the tab from wherever it had gone, even from `body` in the frame after a review
 composer's save disabled its field and before focus recovery ran, so the composer no longer returned
 focus to its block cursor. Outside the open paths, the legacy-selection Review reveal waits out what is left of a
-browse row's window. `isToolShowing` and `showingAuxiliaryKey` read which auxiliary tools are selected in
-an expanded pane, so the shell can tell whether Review shows and whether the user changed tools since.
+browse row's window. `showingAuxiliaryKey` reads which auxiliary tools are selected in an expanded pane,
+so the shell can tell whether the user changed tools since; whether one tool shows (Review for the shell,
+Resources for the chat's card) is the store's `selectLayoutToolShowing`, the same rule over the stored
+document and attention.
 Pointer/resize drafts and viewport compression remain runtime-only.
 
 Frame groups may remain empty in any workspace. Closing a final resource therefore leaves topology untouched. Explicit remove/merge is the only way to delete a group, and its result rehomes every resource that references it across all locally retained workspace views. At least one center leaf always remains.
@@ -121,12 +133,14 @@ no memory, so every way of opening a pane clears it without knowing the command.
 state: it is runtime-only store state that `layoutState` installs with the frame
 ([[submodule-web-shell-layout-state]]).
 
-`AuxiliaryRail` is a props-driven toolbar, owning only roving DOM focus. An optional `footer` — a list
-of keyed items, each an `AuxiliaryRailActionButton` with the rail-entry skin (the left rail's extension
-icons above its keyboard-shortcuts icon, [[submodule-web-shell]] § Extension panels) — renders pinned to
-the rail's far end and joins the roving order after the last entry: arrows, Home and End reach each item
-(End the last), and an item is the tab stop only after it was focused last; one that leaves the rail
-hands the stop back to the entries. The workbench adapts
+`AuxiliaryRail` is a props-driven toolbar, owning only roving DOM focus. Optional `items` — keyed, each
+an `AuxiliaryRailActionButton` with the rail-entry skin and an optional `badge` node the caller renders
+(an extension's count footnote) pinned over the icon's top-right corner, pointer-transparent, without a backdrop — render after the entries: one with
+`placement: "top"` right after the last tool, behind a separator (the left rail's extension icons,
+[[submodule-web-shell]] § Extension panels), the rest pinned to the rail's far end (`rail-footer`: the
+keyboard-shortcuts icon). They join the roving order in that order after the last entry: arrows, Home and
+End reach each item (End the last), and an item is the tab stop only after it was focused last; one that
+leaves the rail hands the stop back to the entries. The workbench adapts
 placed tools through the existing `WorkbenchTab` menu/drag controller; terminal-group entries navigate
 rather than dragging or closing a representative session. The selected tool gets a plain pane header
 whose title is a drag handle for that tool — the same drag data as its rail entry, so a user who looks at
@@ -140,7 +154,10 @@ the plain pane header, and its Hide control are the one owner of edge-chrome sty
 rail entry is a `data-active` 32px frame (24px in the bottom rail) around a control that wears the shared
 `ghost` M icon-button skin (`buttonVariants`, [[module-ui]] "Button system": 24px square, 16px icon,
 shared hover — pressed looks the same — and the ghost icon-only focus ring drawn inside the square, so no
-rail margin or strip edge clips it). The control keeps its own element for the roving toolbar, drag and drop and
+rail margin or strip edge clips it). Arrow/Home/End movement delegates to `@thinkrail/ui/toolbar`'s
+`handleToolbarKeyDown` while the rail keeps its selected-entry (`activeKey`) Tab stop, `data-esc-ladder`
+and its rebindable arrow twins (matched through `useLocalKeys` and passed in as the arrow they stand for);
+it is never wrapped in `Toolbar`, whose DOM Tab-stop sync would fight `activeKey`. The control keeps its own element for the roving toolbar, drag and drop and
 adornments; the open entry sets `data-selected` (the shared `control-bg-selected` fill), while drop cues sit on the
 control — the passive drop hint adds an inset `primary-soft` ring, so it still shows on a selected entry whose
 fill wins the background. Adornments (review badge, terminal ordinal) are offset to the 32px frame's
@@ -273,7 +290,8 @@ main area*).
 Center resource strips and auxiliary terminal-session strips have bounded readable tab widths and no fixed previous/next controls: wheel, trackpad, touch,
 roving-keyboard navigation, active reveal, and the searchable keyboard overflow list scroll the same list.
 Native scrollbars stay hidden; pointer-transparent edge fades appear only where clipped and update without
-changing the fixed 28 px strip. Strip actions are shared `IconButton ghost m` controls (24 px squares,
+changing the strip's height — `--panel-header-row-height`, 28 px at the default density, set per stop by the
+user's Density ([[web-spacing]]). Strip actions are shared `IconButton ghost m` controls (24 px squares,
 vertically centred in the strip) rather than full-height cells. A control renders only when it can
 act: overflow search only while clipped; every expanded auxiliary pane has a Hide action because its rail
 remains available for restoration. Singleton tool icons have no inline close glyph; explicit Remove tool
@@ -292,11 +310,16 @@ target reroutes through the current local focus rule. Menus name a pane by its c
 pane (Changes, Review)`, at most three names then `+N`, `(empty)` when it has none — never by an id, and
 a tab's menu lists only commands that can ever apply to it: tools carry no center-only items (keep
 preview, the four splits) and auxiliary terminals carry no splits. File and diff tabs add **Copy path**
-and **Copy relative path** in a separate group; other kinds omit them. Copying identifies the clicked
-tab and does not select or keep it. The shell injects the workspace worktree path so the layout can join
+and **Copy relative path** in a separate group; other kinds omit them. The same group offers the
+shell-injected **Reveal in Finder / Show in Explorer / Reveal in file manager** action. It identifies
+the clicked file or diff tab's current worktree path without selecting or keeping it. The menu stays
+text-only. The shell injects its label, availability reason and path callback, and omits it for a host
+that predates it; layout imports no store or transport. Copying
+identifies the clicked tab and does not select or keep it. The shell injects the workspace worktree path so the layout can join
 it with the tab's file path without importing store or transport. A chat tab adds, right after *Rename
-chat*, each action the shell injects for its session (`chatActions`, by session id: a label and a bound
-`run`, such as an extension's *Analyze session*); like rename, the layout never learns what it opens.
+chat*, each action the shell injects for its session (`chatActions`, by session id: a label, a bound
+`run`, such as an extension's *Open in Insights* — plain, without a count); like rename, the layout never
+learns what it opens.
 
 ## Tab actions
 
@@ -305,7 +328,9 @@ document, the group limits and the group's measured split geometry, the pure `ta
 command the tab's context menu shows — with its stable id, label, menu section, and an `unavailable`
 label/reason where it applies but cannot run now — and its effect (a lazily computed `model.ts` result,
 or a select / rename / focus-group / copy / hide / reveal / close request that `performTabAction` hands
-to injected handlers, or an injected chat action's own `run`). The context menu renders from it (sections become separators; computed only when
+to injected handlers, or an injected action's own `run`). The OS reveal uses that `run` effect and
+appears in both the menu and the Active tab palette.
+The context menu renders from it (sections become separators; computed only when
 the menu opens); the shell's palette lists from it through the provider below. Neither keeps an inline
 availability rule, so they cannot drift. Each action names its `surface`: *Focus tab*, the in-strip
 reorders, *Show <tool>* and *Remove tool from group* are menu-only; *Move to previous / next group* is
@@ -341,12 +366,20 @@ its deliberate vertical pair. Balanced's lower right group opens on the TODO Lis
 fresh workspace the plan is what there is to look at, while review comments only exist once there is a diff.
 Artifacts sits with the reference tools — after Specs and Files in Balanced's upper right group and
 Review's lower reference group, and last in Focus's one group; it is appended to `LAYOUT_TOOLS` so every existing tool keeps its default
-restore index, and a saved frame from before it shows it as an unplaced entry until placed. Custom presets use the same grammar and capture geometry,
+restore index, and a saved frame from before it shows it as an unplaced entry until placed. Context (the active chat's live
+context breakdown) sits beside the TODO List — between it and Review in Balanced's lower right group — and,
+like the TODO List, is unplaced in Focus and Review; it too is appended last to `LAYOUT_TOOLS`. Resources
+(the active chat's background work and MCP servers, replacing the 2026-12 inspector over the transcript;
+its body is `chat`'s `ResourcesRailPane`, [[submodule-web-chat]] *Chat Resources*) sits right after Context
+in Balanced's lower right group, is unplaced in Focus and Review like Context, is appended last to
+`LAYOUT_TOOLS`, and shows the Resources row's stack icon. Custom presets use the same grammar and capture geometry,
 topology, tools, folds, and empty structural slots, never workspace resources or terminal count. Preset node
 ids are template-local labels: instantiation mints frontend-local frame ids and returns the old→new group map
 used to rehome every workspace view. Only custom definitions cross the wire through settings; a set that
 places the TODO List (`plan`) is saved only to a host at `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` or newer, and one
-that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer — an older host's validator
+that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer, one that places Context only
+to a host at `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` or newer, and one that places Resources only to a host at
+`RESOURCES_TOOL_PROTOCOL_VERSION` or newer — an older host's validator
 rejects the tool, so Layout settings explains that instead of sending it. Built-in preset
 names are display copy: `layoutPresetName` renders them through the locale catalog by preset id while the
 definition keeps its stable `name`; custom preset names are user data and render verbatim.

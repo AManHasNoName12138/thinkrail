@@ -9,6 +9,7 @@ import {
 	RiCheckDoubleLine,
 	RiCloseLine,
 	RiDeleteBinLine,
+	RiDonutChartLine,
 	RiDragMove2Line,
 	RiEdit2Line,
 	RiExpandDiagonalLine,
@@ -41,6 +42,7 @@ import {
 	RiSettings3Line,
 	RiShapesLine,
 	RiSparkling2Line,
+	RiStackLine,
 	RiTerminalBoxLine,
 	RiZoomInLine,
 	RiZoomOutLine,
@@ -72,6 +74,8 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	review: "workbench.tool.review",
 	plan: "workbench.tool.plan",
 	artifacts: "workbench.tool.artifacts",
+	context: "workbench.tool.context",
+	resources: "workbench.tool.resources",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -80,6 +84,8 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	review: RiFileList3Line,
 	plan: RiListCheck3,
 	artifacts: RiShapesLine,
+	context: RiDonutChartLine,
+	resources: RiStackLine,
 };
 
 export interface PaletteCatalogDeps {
@@ -101,6 +107,7 @@ export interface PaletteCatalogDeps {
 	readonly canSettle: boolean;
 	readonly settled: boolean;
 	readonly settleBlocked: boolean;
+	readonly settledRemovalReviewable: boolean;
 	readonly settingsGroups: readonly SettingsNavGroup[];
 	readonly settingEntries: readonly SettingEntry[];
 	readonly tabActions: readonly TabAction[];
@@ -137,6 +144,7 @@ export interface PaletteCatalogActions {
 	readonly markUnread: (workspaceId: string) => void;
 	readonly settle: (workspaceId: string) => void;
 	readonly unsettle: (workspaceId: string) => void;
+	readonly reviewSettledRemoval: (projectId: string) => void;
 	readonly reveal: (workspace: Workspace) => void;
 	readonly copyPath: (workspace: Workspace) => void;
 	readonly openIn: (workspace: Workspace, editor: EditorInfo) => void;
@@ -335,7 +343,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomInLine,
 			keywords: ["zoom", "bigger", "larger", "scale"],
 			shortcut: DESKTOP_KEYS.zoomIn,
-			run: () => pageZoom.request("in"),
+			run: () => pageZoom.request("in", "palette"),
 		},
 		{
 			id: "view.zoomOut",
@@ -344,7 +352,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomOutLine,
 			keywords: ["zoom", "smaller", "scale"],
 			shortcut: DESKTOP_KEYS.zoomOut,
-			run: () => pageZoom.request("out"),
+			run: () => pageZoom.request("out", "palette"),
 		},
 		{
 			id: "view.zoomReset",
@@ -353,7 +361,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiResetLeftLine,
 			keywords: ["zoom", "actual size", "100%", "scale"],
 			shortcut: DESKTOP_KEYS.zoomReset,
-			run: () => pageZoom.request("reset"),
+			run: () => pageZoom.request("reset", "palette"),
 		},
 	];
 }
@@ -594,6 +602,16 @@ function workspaceCommands(deps: PaletteCatalogDeps): Command[] {
 					},
 		);
 	}
+	if (deps.settledRemovalReviewable) {
+		commands.push({
+			id: "workspace.reviewSettledRemoval",
+			title: t("commands.workspace.reviewSettledRemoval"),
+			group: "workspace",
+			icon: RiDeleteBinLine,
+			keywords: ["remove", "delete", "clean up", "settled", "shelf", "worktree"],
+			run: () => actions.reviewSettledRemoval(activeWorkspace.projectId),
+		});
+	}
 	commands.push(
 		{
 			id: "workspace.reveal",
@@ -644,7 +662,8 @@ const HIDE_ICONS = {
 	bottom: RiLayoutBottomLine,
 } as const;
 
-function tabActionIcon({ effect, section }: TabAction): RemixiconComponentType {
+function tabActionIcon({ id, effect, section }: TabAction): RemixiconComponentType {
+	if (id === "tab.revealInFileManager") return RiFolderOpenLine;
 	switch (effect.kind) {
 		case "close":
 			return RiCloseLine;
@@ -673,7 +692,11 @@ function tabCommands(deps: PaletteCatalogDeps): Command[] {
 				title: action.id === "tab.close" ? t("commands.tab.close") : action.label,
 				group: "tab",
 				icon: tabActionIcon(action),
-				keywords: ["tab", "editor", "group", "pane"],
+				keywords:
+					action.id === "tab.revealInFileManager"
+						? ["tab", "file", "reveal", "show", "finder", "explorer", "file manager"]
+						: ["tab", "editor", "group", "pane"],
+				...(action.id === "tab.revealInFileManager" ? { mutates: true } : {}),
 				...(isKeybindingId(action.id) ? shortcutOf(deps, action.id) : {}),
 				run: () => actions.runTabAction(action.id),
 			}),

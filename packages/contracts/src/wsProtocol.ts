@@ -3,6 +3,10 @@ import type {
 	AppConfig,
 	AppConfigUpdate,
 	AppSurvey,
+	AuthoredFile,
+	AuthoringReload,
+	AuthoringScope,
+	AuthoringTargets,
 	BackgroundCommandCompletionDetails,
 	BackgroundCommandOutputResult,
 	BranchList,
@@ -61,6 +65,8 @@ import type {
 	PullRequestPage,
 	PullRequestSizeEntry,
 	PullRequestSummary,
+	RepeatHintAction,
+	RepeatMatch,
 	ResourceHistoryCursor,
 	ResourceHistoryPage,
 	ResourceKind,
@@ -79,6 +85,7 @@ import type {
 	SearchQueryResult,
 	SessionResources,
 	SessionStateRecord,
+	SettledRemovalResult,
 	SpecGraphSnapshot,
 	SubagentCatalogEntry,
 	SubagentCompletionDetails,
@@ -97,9 +104,11 @@ import type {
 	Workspace,
 	WorkspaceArtifactsSnapshot,
 	WorkspacePathMatch,
+	WorkspaceRemovalCheck,
 } from "./domain";
 import { isControlMessage, isDelegationRunDetails } from "./domain";
 import type {
+	ContextBreakdown,
 	ExtUiResponse,
 	ImageContent,
 	QueueLane,
@@ -147,12 +156,34 @@ export interface TerminalTabsPush {
 	tabs: TerminalTabInfo[];
 }
 
+export type AuthoringLocation =
+	| { workspaceId: string; projectId?: never }
+	| { projectId: string; workspaceId?: never }
+	| { workspaceId?: never; projectId?: never };
+
+export const MAX_TERMINAL_PATH_CANDIDATES = 64;
+export const MAX_TERMINAL_PATH_LENGTH = 4096;
+
+export type TerminalPathTarget =
+	| { kind: "file" | "dir"; relPath: string }
+	| { kind: null; relPath: null };
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 137;
+export const PROTOCOL_VERSION = 147;
+export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
+export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
+export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
+export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
+export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
+export const TERMINAL_LINKS_PROTOCOL_VERSION = 142;
+export const REPEAT_HINT_PROTOCOL_VERSION = 141;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
+export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
+export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 138;
 export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 137;
 export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 135;
@@ -462,6 +493,8 @@ export const WS_METHODS = {
 	chatContinuationStatus: "chat.continuationStatus",
 	workspaceSettle: "workspace.settle",
 	workspaceUnsettle: "workspace.unsettle",
+	workspaceRemovalCheck: "workspace.removalCheck",
+	workspaceRemoveSettled: "workspace.removeSettled",
 	workspaceMarkUnread: "workspace.markUnread",
 	workspaceMarkRead: "workspace.markRead",
 	workspaceWatchReady: "workspace.watchReady",
@@ -489,6 +522,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -514,6 +548,7 @@ export const WS_METHODS = {
 	terminalWrite: "terminal.write",
 	terminalResize: "terminal.resize",
 	terminalClose: "terminal.close",
+	terminalResolvePaths: "terminal.resolvePaths",
 	dialogSelectDirectory: "dialog.selectDirectory",
 	skillList: "skill.list",
 	skillsState: "skills.state",
@@ -556,6 +591,7 @@ export const WS_METHODS = {
 	sessionSetThinkingLevel: "session.setThinkingLevel",
 	sessionCompact: "session.compact",
 	sessionGetStats: "session.getStats",
+	sessionGetContextBreakdown: "session.getContextBreakdown",
 	sessionGetCommands: "session.getCommands",
 	sessionReloadResources: "session.reloadResources",
 	sessionExtUiReply: "session.extUiReply",
@@ -610,6 +646,11 @@ export const WS_METHODS = {
 	feedbackSurveySubmit: "feedback.survey.submit",
 	clientReportError: "client.reportError",
 	historySearch: "history.search",
+	historyRepeat: "history.repeat",
+	repeatHintReport: "repeatHint.report",
+	authoringTargets: "authoring.targets",
+	skillCreate: "skill.create",
+	ruleAppend: "rule.append",
 	searchQuery: "search.query",
 	searchPreview: "search.preview",
 	searchText: "search.text",
@@ -924,6 +965,8 @@ export function isCustomEndpointId(id: string): boolean {
 	return id.startsWith(CUSTOM_ENDPOINT_ID_PREFIX);
 }
 
+export type CustomEndpointApi = "openai-completions" | "openai-responses";
+
 /** What the server reported about a model; `null` means it did not say, so pi's default applies. */
 export interface CustomEndpointModel {
 	id: string;
@@ -942,6 +985,8 @@ export interface CustomEndpoint {
 	id: string;
 	name: string;
 	baseUrl: string;
+	/** Absent on hosts before v133, which only manage Chat Completions. */
+	api?: CustomEndpointApi;
 	hasApiKey: boolean;
 	models: CustomEndpointModel[];
 }
@@ -970,6 +1015,8 @@ export interface CustomEndpointDraft {
 	id?: string;
 	name: string;
 	baseUrl: string;
+	/** Omitted to keep the saved API, or use Chat Completions for a new server. */
+	api?: CustomEndpointApi;
 	/** Omitted to keep the saved key; an empty string removes it. */
 	apiKey?: string;
 	models: CustomEndpointModel[];
@@ -1120,6 +1167,11 @@ export interface WsMethodMap {
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
 	"workspace.settle": { params: { id: string }; result: Workspace };
 	"workspace.unsettle": { params: { id: string }; result: Workspace };
+	"workspace.removalCheck": { params: { ids: string[] }; result: WorkspaceRemovalCheck[] };
+	"workspace.removeSettled": {
+		params: { id: string; lastActiveAt?: number };
+		result: SettledRemovalResult;
+	};
 	"workspace.markUnread": { params: { id: string }; result: { record: SessionStateRecord | null } };
 	"workspace.markRead": { params: { id: string }; result: { records: SessionStateRecord[] } };
 	"workspace.watchReady": {
@@ -1220,6 +1272,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };
@@ -1311,6 +1364,10 @@ export interface WsMethodMap {
 		params: { workspaceId: string; tabKey: string; force?: boolean };
 		result: { closed: boolean; busy: boolean };
 	};
+	"terminal.resolvePaths": {
+		params: { id: string; candidates: string[] };
+		result: { targets: TerminalPathTarget[] };
+	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
 	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
 	"skills.state": { params: { workspaceId: string }; result: SkillCatalogEntry[] };
@@ -1401,6 +1458,7 @@ export interface WsMethodMap {
 	"session.setThinkingLevel": { params: { sessionId: string; level: ThinkingLevel }; result: Ack };
 	"session.compact": { params: { sessionId: string; instructions?: string }; result: Ack };
 	"session.getStats": { params: { sessionId: string }; result: SessionStats };
+	"session.getContextBreakdown": { params: { sessionId: string }; result: ContextBreakdown };
 	"session.getCommands": { params: { sessionId: string }; result: SlashCommandInfo[] };
 	"session.reloadResources": { params: { sessionId: string }; result: Ack };
 	"session.extUiReply": { params: { response: ExtUiResponse }; result: Ack };
@@ -1521,6 +1579,27 @@ export interface WsMethodMap {
 		params: { query: string; scope: HistoryScope; limit?: number };
 		result: HistorySearchResult;
 	};
+	"history.repeat": {
+		params: AuthoringLocation & { text: string; sessionId?: string };
+		/** `indexing`: the history index was still building, so `null` is not yet an answer. */
+		result: { match: RepeatMatch | null; indexing?: boolean };
+	};
+	"repeatHint.report": { params: { action: RepeatHintAction; fingerprint?: string }; result: Ack };
+	"authoring.targets": { params: { workspaceId?: string }; result: AuthoringTargets };
+	"skill.create": {
+		params: {
+			workspaceId?: string;
+			sessionId?: string;
+			scope: AuthoringScope;
+			name: string;
+			content: string;
+		};
+		result: AuthoredFile;
+	};
+	"rule.append": {
+		params: { workspaceId?: string; sessionId?: string; scope: AuthoringScope; text: string };
+		result: AuthoredFile;
+	};
 	"search.query": {
 		params: {
 			query: string;
@@ -1590,11 +1669,14 @@ export interface WsMethodMap {
 	"template.save": {
 		params: {
 			workspaceId?: string;
+			sessionId?: string;
 			scope: TemplateScope;
 			name: string;
 			content: string;
+			/** Refuse (`TEMPLATE_EXISTS`) instead of overwriting a template of that scope and name. */
+			create?: boolean;
 		};
-		result: Template;
+		result: Template & { reload?: AuthoringReload };
 	};
 	"template.delete": {
 		params: { workspaceId?: string; scope: TemplateScope; name: string };
@@ -1740,6 +1822,7 @@ export type WsErrorCode =
 	| "WORKTREE_CHECKOUT_FAILED"
 	| "WORKTREE_CHECKOUT_STALLED"
 	| "WORKSPACE_PATH_TAKEN"
+	| "WORKSPACE_REMOVING"
 	| "FILE_TOO_LARGE"
 	| "COPY_TOO_LARGE"
 	| "ENTRY_CHANGED"
@@ -1760,12 +1843,43 @@ export type WsErrorCode =
 	| "FRAME_TOO_LARGE"
 	| "KEYBINDINGS_INVALID"
 	| "PROJECTS_FOLDER_INVALID"
+	| "WORKTREE_DIRECTORY_INVALID"
 	| "PROJECT_NOT_REPOSITORY"
+	| "TEMPLATE_EXISTS"
+	| "SKILL_EXISTS"
 	| "SERVER_FALLBACK_NOT_USED"
 	| "SERVER_FALLBACK_STILL_ON"
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
+	| "SPEECH_MODEL_ALIAS_FAILED"
 	| SpeechErrorCode;
+
+export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
+
+export interface WsErrorReasons {
+	PROJECT_CLONE_INVALID:
+		| "url-required"
+		| "url-invalid"
+		| "url-local-path"
+		| "url-protocol"
+		| "url-credentials"
+		| "url-path-missing"
+		| "url-file-remote"
+		| "parent-required"
+		| "parent-not-folder"
+		| "name-required"
+		| "name-invalid"
+		| "destination-exists"
+		| "depth-invalid"
+		| "operation-invalid"
+		| "operation-running";
+	PROJECT_CLONE_FAILED: "parent-create-failed" | "destination-changed";
+	NOT_GIT: "not-repository";
+}
+
+export type WsErrorDetailFor<C extends WsErrorCode> = C extends keyof WsErrorReasons
+	? WsErrorDetail & { reason: WsErrorReasons[C] }
+	: never;
 
 export interface WsResponse {
 	id: string;
@@ -1773,6 +1887,7 @@ export interface WsResponse {
 	result?: unknown;
 	error?: string;
 	errorCode?: WsErrorCode;
+	errorDetail?: WsErrorDetail;
 }
 
 export interface WsPush {

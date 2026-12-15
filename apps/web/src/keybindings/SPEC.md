@@ -272,7 +272,7 @@ binding does.
   missing). An extension default outside the grammar is dropped and a duplicate command id ignored.
 - **Priority** for a shared chord: a user override beats ThinkRail defaults, which beat extension
   defaults; within a rank, ThinkRail commands in table order, then extensions in registry order (the
-  Settings → Extensions & skills order). **The losing chord is inactive for its loser only** — its other chords
+  Settings → Extensions order). **The losing chord is inactive for its loser only** — its other chords
   still work — and is reported as a conflict.
   An override onto another command's default leaves that command losing the chord; an editor that wants
   it gone writes an explicit unbind. **A disabled extension's commands are listed but neither match nor
@@ -323,7 +323,8 @@ binding does.
 - **Feature handlers keep their matching** (the table never dispatches feature keys): each element
   handler matches its local keys through `useLocalKeys`, so the listed and the handled key cannot drift;
   the palette's zoom and Settings shortcuts read `DESKTOP_KEYS`. Locked keys stay literal in their
-  handler and are display entries only (hint mode's in-mode keys, Monaco's own `Shift+Mod+M`).
+  handler and are display entries only (hint mode's in-mode keys, Monaco's own `Shift+Mod+M`, the
+  header toolbars' ←/→ and Home/End under Panels, `toolbars.move`).
 - **Review surface keys.** The diff line cursor, the Markdown block cursor, the region frame, the swipe
   divider, the review composer and draft cards live in `@thinkrail/resource-renderers`, which cannot
   import the app, so the package declares its rebindable keys (`REVIEW_SURFACE_COMMANDS`) and matches them

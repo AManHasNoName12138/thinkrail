@@ -3,6 +3,7 @@ import {
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { EN } from "@thinkrail/locales";
@@ -24,6 +25,7 @@ const LATEST: SettingsCatalogContext = {
 	signedInProviders: true,
 	voiceFiles: true,
 	survey: true,
+	pageZoom: true,
 };
 
 const ids = (context: SettingsCatalogContext, hasUpdates = true) =>
@@ -86,6 +88,12 @@ describe("the settings catalog", () => {
 });
 
 describe("availableSettings", () => {
+	test("copy on select appears in search on every platform and host version", () => {
+		for (const hostPlatform of ["darwin", "linux", "win32"] as const) {
+			expect(ids({ ...LATEST, hostPlatform })).toContain("terminal-copy-on-select");
+		}
+		expect(ids({ ...LATEST, protocolVersion: null })).toContain("terminal-copy-on-select");
+	});
 	test("a current host in a workspace offers every entry except other platforms' ones", () => {
 		const available = ids(LATEST);
 		expect(available).toContain("chat-model");
@@ -107,6 +115,13 @@ describe("availableSettings", () => {
 		expect(none).toContain("feedback-discord");
 	});
 
+	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {
+		expect(ids(LATEST)).toEqual(expect.arrayContaining(["code-size", "terminal-font-size"]));
+		const older = ids({ ...LATEST, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toContain("code-size");
+		expect(older).not.toContain("terminal-font-size");
+	});
+
 	test("entries about a workspace's own things need one open", () => {
 		const outside = ids({ ...LATEST, hasWorkspace: false });
 		expect(outside).not.toContain("subagents-workspace");
@@ -121,6 +136,11 @@ describe("availableSettings", () => {
 		expect(ids({ ...LATEST, voiceFiles: false })).not.toContain("voice-files");
 		expect(ids({ ...LATEST, survey: false })).not.toContain("feedback-survey");
 		expect(ids(LATEST)).toEqual(expect.arrayContaining(["signed-in-providers", "voice-files"]));
+	});
+
+	test("interface zoom is offered only where the desktop exposes its page zoom bridge", () => {
+		expect(ids(LATEST)).toContain("interface-zoom");
+		expect(ids({ ...LATEST, pageZoom: false })).not.toContain("interface-zoom");
 	});
 
 	test("user MCP servers need a workspace on a host older than the no-workspace protocol", () => {

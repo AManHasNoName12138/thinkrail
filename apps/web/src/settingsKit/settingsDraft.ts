@@ -9,9 +9,6 @@ import {
 } from "react";
 import { focusUnitStop } from "./settingsWalk";
 
-export const SETTINGS_INPUT =
-	"h-32 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-subtle focus:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text aria-invalid:border-feedback-error";
-
 export interface DraftEscape {
 	readonly next: string;
 	readonly reverted: boolean;
@@ -28,13 +25,15 @@ export function shouldCommitDraft({
 	invalid,
 	submitted,
 	authoritative,
+	edited,
 }: {
 	draft: string;
 	invalid: boolean;
 	submitted: string | null;
 	authoritative: string;
+	edited: boolean;
 }): boolean {
-	return !invalid && draft !== submitted && draft !== authoritative;
+	return edited && !invalid && draft !== submitted && draft !== authoritative;
 }
 
 export interface SettingsDraftOptions {
@@ -52,6 +51,7 @@ export interface SettingsDraft {
 	setDraft: (next: string) => void;
 	submit: (next: string) => void;
 	commitDraft: () => void;
+	discard: () => string;
 	inputProps: {
 		value: string;
 		"aria-invalid": boolean;
@@ -110,6 +110,7 @@ export function useSettingsDraft({
 		});
 	};
 	const commitDraft = () => {
+		const edited = editingRef.current;
 		editingRef.current = false;
 		const next = normalize && !invalid ? normalize(draft) : draft;
 		const go = shouldCommitDraft({
@@ -117,9 +118,18 @@ export function useSettingsDraft({
 			invalid,
 			submitted: submittedRef.current,
 			authoritative: authoritative(),
+			edited,
 		});
 		if (go) submit(next);
 		else if (next !== draft) setDraftState(next);
+	};
+
+	const discard = () => {
+		editingRef.current = false;
+		submittedRef.current = pendingRef.current.at(-1)?.value ?? null;
+		const restored = authoritative();
+		setDraftState(restored);
+		return restored;
 	};
 
 	return {
@@ -129,6 +139,7 @@ export function useSettingsDraft({
 		setDraft,
 		submit,
 		commitDraft,
+		discard,
 		inputProps: {
 			value: draft,
 			"aria-invalid": invalid,

@@ -14,7 +14,7 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useState } from "react";
-import { isBadged, OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "./copy";
+import { isBadged, OUTCOME_LABEL, sessionName } from "./copy";
 import {
 	FIGURE_X,
 	FigureBadge,
@@ -153,7 +153,7 @@ function SortHeader({
 		<th
 			scope="col"
 			aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
-			className={cn("py-4 text-right", FIGURE_X)}
+			className={cn("text-right", FIGURE_X)}
 		>
 			<button
 				type="button"
@@ -184,15 +184,15 @@ function TableHead({ sort, onSort }: { sort: Sort; onSort: (key: SortKey) => voi
 	));
 	return (
 		<thead className="sticky top-0 z-10 bg-container-header-bg">
-			<tr className="border-border-default border-b">
+			<tr className="h-panel-row border-border-default border-b">
 				<th scope="col" className="p-0">
 					<span className="sr-only">{t("sessionInsights.selection.column")}</span>
 				</th>
-				<th scope="col" className="px-8 py-4 text-left tr-text-metadata text-text-muted">
+				<th scope="col" className="px-8 text-left tr-text-metadata text-text-muted">
 					{t("sessionInsights.column.session")}
 				</th>
 				{sortable}
-				<th scope="col" className="truncate px-8 py-4 text-left tr-text-metadata text-text-muted">
+				<th scope="col" className="truncate px-8 text-left tr-text-metadata text-text-muted">
 					{t("sessionInsights.column.outcome")}
 				</th>
 			</tr>
@@ -223,7 +223,7 @@ function GroupLine({
 					{...gridAttributes(cell)}
 					aria-expanded={!line.collapsed}
 					onClick={onToggle}
-					className="flex w-full min-w-0 items-center gap-8 px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
+					className="flex min-h-panel-row w-full min-w-0 items-center gap-8 px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 				>
 					<Chevron aria-hidden className="size-14 shrink-0 text-text-muted" />
 					<RiFolderLine aria-hidden className="size-14 shrink-0 text-text-muted" />
@@ -250,8 +250,8 @@ function MoreLine({
 }) {
 	const t = useT();
 	return (
-		<tr data-testid="session-insights-more">
-			<td colSpan={COLUMNS} className="px-8 py-2">
+		<tr data-testid="session-insights-more" className="h-panel-row">
+			<td colSpan={COLUMNS} className="px-8">
 				<Button variant="ghost" size="s" {...gridAttributes(cell)} onClick={onMore}>
 					{t("sessionInsights.more", { count: line.next })}
 				</Button>
@@ -392,17 +392,10 @@ function SessionLine({
 							</span>
 							{target ? <span className="sr-only">{t("sessionInsights.openChat")}</span> : null}
 							{row.live ? (
-								<Pill testId="session-insights-live" className="border-primary-muted text-primary">
-									{t("sessionInsights.badge.live")}
-								</Pill>
+								<Pill testId="session-insights-live">{t("sessionInsights.badge.live")}</Pill>
 							) : null}
 							{row.workspaceState === "removed" ? (
-								<Pill
-									testId="session-insights-removed"
-									className="border-border-default text-text-subtle"
-								>
-									{t("sessionInsights.badge.removed")}
-								</Pill>
+								<Pill testId="session-insights-removed">{t("sessionInsights.badge.removed")}</Pill>
 							) : null}
 						</span>
 						{context ? <SecondLine>{context}</SecondLine> : null}
@@ -529,7 +522,7 @@ function SessionLine({
 				]}
 				sources={sources}
 				cell={figure(5)}
-				className={errors ? "text-feedback-error" : "text-text-subtle"}
+				className={errors ? "text-text-default" : "text-text-subtle"}
 			>
 				<FigureValue
 					text={
@@ -567,9 +560,7 @@ function SessionLine({
 			</FigureCell>
 			<td data-testid="session-insights-outcome" className="overflow-hidden px-8 py-4 align-top">
 				{row.outcome ? (
-					<Pill testId="session-insights-outcome-badge" className={OUTCOME_TONE[row.outcome]}>
-						{t(OUTCOME_LABEL[row.outcome])}
-					</Pill>
+					<Pill testId="session-insights-outcome-badge">{t(OUTCOME_LABEL[row.outcome])}</Pill>
 				) : (
 					<span className="tr-text-metadata text-text-subtle">{NONE}</span>
 				)}

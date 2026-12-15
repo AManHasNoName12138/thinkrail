@@ -38,7 +38,6 @@ import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { formatCount, formatSpan, formatTokens } from "../format";
 import { PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE, plainKey } from "../keys";
-import { ROW_HEIGHT } from "./frame";
 import { runStart, type SeriesKey, seriesOf, type TraceModel } from "./model";
 import { roleSeries } from "./roles";
 
@@ -216,7 +215,7 @@ function Badges({
 	const locale = localeOf(t);
 	const duration = event.t1 > event.t0 && event.kind !== "turn" ? event.t1 - event.t0 : null;
 	return (
-		<span className="ml-auto flex shrink-0 items-center gap-4 pl-4 tr-text-caption">
+		<span className="ml-auto flex shrink-0 items-center gap-4 pl-4 tr-text-metadata">
 			{repeat ? (
 				<span
 					data-repeat
@@ -225,7 +224,7 @@ function Badges({
 					title={t(
 						repeatOpen ? "sessionInsights.trace.repeatFold" : "sessionInsights.trace.repeatUnfold",
 					)}
-					className="cursor-pointer rounded-sm bg-feedback-warning-subtle px-4 text-feedback-warning tabular-nums hover:underline"
+					className="cursor-pointer rounded-sm text-text-muted tabular-nums hover:underline"
 				>
 					{t("sessionInsights.trace.repeat", { n: formatCount(locale, repeat.ids.length) })}
 				</span>
@@ -234,34 +233,20 @@ function Badges({
 				<span className="text-text-subtle">{t("sessionInsights.trace.childLoading")}</span>
 			) : null}
 			{event.kind === "tool" && event.missing ? (
-				<span className="rounded-sm bg-feedback-error-subtle px-4 text-feedback-error">
-					{t("sessionInsights.trace.noResult")}
-				</span>
+				<span className="text-text-subtle">{t("sessionInsights.trace.noResult")}</span>
 			) : null}
 			{event.error && event.kind === "tool" && !event.missing ? (
-				<span
-					data-testid="trace-error-badge"
-					className="rounded-sm bg-feedback-error-subtle px-4 text-feedback-error"
-				>
+				<span data-testid="trace-error-badge" className="text-text-muted">
 					{event.exit && event.exit !== "error"
 						? t("sessionInsights.trace.exit", { code: event.exit })
 						: t("sessionInsights.trace.failed")}
 				</span>
 			) : null}
 			{event.error && event.kind === "llm" ? (
-				<span className="rounded-sm bg-feedback-error-subtle px-4 text-feedback-error">
-					{event.stop}
-				</span>
+				<span className="text-text-muted">{event.stop}</span>
 			) : null}
 			{event.kind === "subagent" && event.status ? (
-				<span
-					className={cn(
-						"rounded-sm px-4",
-						event.error ? "bg-feedback-error-subtle text-feedback-error" : "text-text-subtle",
-					)}
-				>
-					{event.status}
-				</span>
+				<span className={event.error ? "text-text-muted" : "text-text-subtle"}>{event.status}</span>
 			) : null}
 			{event.kind === "llm" ? (
 				<span className="text-text-subtle tabular-nums">
@@ -292,7 +277,7 @@ function HiddenRow({ model, first, count }: { model: TraceModel; first: number; 
 			aria-selected={false}
 			data-testid="trace-hidden-run"
 			data-run={first}
-			className="flex h-24 min-w-0 cursor-pointer items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata text-text-subtle hover:bg-control-bg-hovered"
+			className="flex h-panel-row min-w-0 cursor-pointer items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata text-text-subtle hover:bg-control-bg-hovered"
 		>
 			<span className={cn("shrink-0", INDENT[Math.min(depth, INDENT.length - 1)])} />
 			<span className="size-16 shrink-0" />
@@ -351,7 +336,7 @@ function TraceRow({
 			data-selected={selected ? "true" : undefined}
 			data-dimmed={dimmed ? "true" : undefined}
 			className={cn(
-				"flex h-24 min-w-0 cursor-default items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata",
+				"flex h-panel-row min-w-0 cursor-default items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata",
 				selected ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				hit && !selected && "bg-feedback-warning-subtle",
 				dimmed && !selected && "text-text-subtle [&_*]:text-text-subtle",
@@ -370,7 +355,6 @@ function TraceRow({
 					className={cn(
 						"shrink-0 truncate",
 						event.kind === "tool" ? "tr-code-text-small text-text-default" : "text-text-default",
-						event.kind === "turn" && "text-primary",
 					)}
 				>
 					{eventTitle(t, event)}
@@ -424,6 +408,7 @@ export function TraceTree({
 	view,
 	selected,
 	hits,
+	rowHeight,
 	virtuoso,
 	onScroller,
 	onSelect,
@@ -438,6 +423,8 @@ export function TraceTree({
 	view: TreeRows;
 	selected: number;
 	hits: ReadonlySet<number>;
+	/** The `h-panel-row` rows' height in pixels, from `usePanelRowHeight`. */
+	rowHeight: number;
 	virtuoso: RefObject<VirtuosoHandle | null>;
 	onScroller: (element: HTMLElement | null) => void;
 	onSelect: (index: number) => void;
@@ -516,10 +503,11 @@ export function TraceTree({
 			className="h-full min-h-0 focus-visible:focus-ring-inset"
 		>
 			<Virtuoso
+				key={rowHeight}
 				ref={virtuoso}
 				data={rows}
-				fixedItemHeight={ROW_HEIGHT}
-				increaseViewportBy={ROW_HEIGHT * 10}
+				fixedItemHeight={rowHeight}
+				increaseViewportBy={rowHeight * 10}
 				scrollerRef={(element) => onScroller(element instanceof HTMLElement ? element : null)}
 				computeItemKey={(_, index) =>
 					index < 0 ? `run:${runStart(index)}` : (model.at(index)?.id ?? String(index))
