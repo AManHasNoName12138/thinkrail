@@ -96,3 +96,6 @@
 # Swift
 # **/Tests/**/*.swift
 # **/Specs/**/*.swift
+
+# Exclude generated analysis artifacts to avoid recursive self-indexing.
+.ua/
